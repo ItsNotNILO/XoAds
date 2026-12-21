@@ -13,7 +13,9 @@ Escrito do zero.
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
 > o primeiro teste em hardware real ainda está pendente. Trate a
-> **v1.1.0** como pré-release até esse teste acontecer.
+> **v1.1.0** como pré-release até esse teste acontecer. Esta branch é a
+> candidata **v1.1.1** de correção de bugs (auditoria, ainda não
+> lançada); o kit da release abaixo continua sendo o da v1.1.0.
 >
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
@@ -23,8 +25,10 @@ Escrito do zero.
   depois da primeira gravação.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
-  atualização não corrompe a lista ativa. Atualização automática semanal
-  opcional a partir de uma URL.
+  atualização não corrompe a lista ativa. A lista nova é escrita no slot
+  inativo (nunca uma terceira cópia temporária) e o slot antigo é
+  apagado depois da troca, então atualizações repetidas sempre cabem na
+  flash. Atualização automática semanal opcional a partir de uma URL.
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
@@ -34,10 +38,13 @@ Escrito do zero.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
   🎰 apostas (incluindo bets brasileiras), 📱 redes sociais, 🎬 streaming,
   🎮 jogos online e 🦠 malware/phishing reforçado. São listas curadas dos
-  domínios mais conhecidos de cada categoria (501 domínios no total) —
+  domínios mais conhecidos de cada categoria (438 domínios no total) —
   cobertura forte, **não total**: só a lista adulta completa tem dezenas
   de milhares de domínios e não cabe num ESP32. Adulto também força
-  SafeSearch e YouTube restrito. A lista "permitir sempre" sempre vence.
+  SafeSearch e YouTube restrito — e só os hosts reais de busca/vídeo são
+  reescritos, nunca Gmail/Drive. A lista de malware não bloqueia TLDs
+  inteiros nem sites de pesquisa de segurança. A lista "permitir
+  sempre" sempre vence.
 - **Segurança**: login de administrador, proteção CSRF,
   rate-limit por cliente, guarda anti-spoofing de upstream, cookie
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
@@ -230,7 +237,11 @@ permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
 diagnóstico com autoteste, backup das configurações (JSON, sem senhas),
 aviso de versão nova, OTA, reiniciar e reset de fábrica. Segurar o botão **BOOT por 5 s** também reseta tudo. Se o Wi-Fi
 cair por mais de 60 s, ela reabre a rede `XoAds-Setup` pra você corrigir
-sem resetar.
+sem resetar — numa placa já configurada esse formulário de recuperação
+exige a senha de administrador atual, e o painel/API continuam travados
+até o login (a senha pública do AP não libera nada). Pausar (5/30 min)
+pausa tudo junto: bloqueio, categorias, SafeSearch e proteção contra
+rebinding.
 
 ## Perguntas frequentes
 

@@ -45,15 +45,23 @@ inline bool normalizeDomain(const char* in, char* out, size_t outSize) {
   if (in[0] == '*' && in[1] == '.') in += 2;
   size_t n = 0;
   bool dot = false, labelStart = true;
-  for (; *in && n < outSize - 1; in++) {
+  size_t labelLen = 0;
+  for (; *in; in++) {
+    if (n >= outSize - 1) {
+      // Never silently truncate: leftover non-space content is an error.
+      const char* rest = in;
+      while (*rest == ' ' || *rest == '\t' || *rest == '\r' || *rest == '\n') rest++;
+      if (*rest) return false;
+      break;
+    }
     char c = *in;
     if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '#' || c == '/' ||
         c == '^' || c == '$' || c == ':' || c == ',') break;
     c = (char)tolower((unsigned char)c);
     bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
     if (!ok) return false;
-    if (c == '.') { if (labelStart) return false; dot = true; labelStart = true; }
-    else labelStart = false;
+    if (c == '.') { if (labelStart) return false; dot = true; labelStart = true; labelLen = 0; }
+    else { labelStart = false; if (++labelLen > 63) return false; }
     out[n++] = c;
   }
   while (n && out[n - 1] == '.') n--;  // FQDN trailing dot is fine

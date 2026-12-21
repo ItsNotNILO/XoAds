@@ -2,7 +2,7 @@
 // Compile-time defaults. Everything user-facing can be changed at runtime
 // in the web UI and is persisted in NVS (Preferences).
 
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.1.1"
 #define DEVICE_HOSTNAME "xoads"             // http://xoads.local
 #define SETUP_AP_SSID "XoAds-Setup"
 #define SETUP_AP_PASS "xoads-setup"      // shown in README/serial; change after setup

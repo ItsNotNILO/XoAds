@@ -161,6 +161,7 @@ document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i1
 $('langPt').className=l=='pt'?'on':'';$('langEn').className=l=='en'?'on':'';
 if(lastStatus)render(lastStatus)}
 let lastStatus=null;
+function esc(x){return String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',
 headers:{'Content-Type':'application/json','X-Requested-With':'fetch'},
 body:body?JSON.stringify(body):undefined});
@@ -181,18 +182,21 @@ $(k))$(k).value=s[k]||'';
 $('doh').checked=s.doh;$('safes').checked=s.safes;$('rebind').checked=s.rebind;
 $('qlog').checked=s.qlog;$('bmode').value=s.bmode;
 for(const bit of[1,2,4,8,16,32])$('cat'+bit).checked=!!(s.cats&bit);
-$('diag').innerHTML=t('wifiSignal')+': <b>'+s.rssi+' dBm</b> ('+s.ssid+')<br>'+
+$('diag').innerHTML=t('wifiSignal')+': <b>'+s.rssi+' dBm</b> ('+esc(s.ssid)+')<br>'+
 t('latency')+': <b>'+(s.upLatencyMs>=0?s.upLatencyMs+' ms':'—')+'</b><br>'+
 t('freeHeap')+': <b>'+Math.round(s.freeHeap/1024)+' KB</b><br>'+
 t('lastList')+': <b>'+(s.listUpdated?new Date(s.listUpdated*1000).toLocaleString():'—')+'</b>';
 $('log').innerHTML=!s.qlog?'<small>'+t('noLog')+'</small>':
-(s.log.length?s.log.map(e=>'<div>'+(e.b?'🚫':'✅')+' '+e.d+' <small>(.'+e.c+')</small>'+
-(e.b?'<button class="small alt" onclick="allowDomain(\''+e.d+'\')">'+t('allowThis')+'</button>':'')+
+(s.log.length?s.log.map((e,i)=>'<div>'+(e.b?'🚫':'✅')+' '+esc(e.d)+' <small>(.'+e.c+')</small>'+
+(e.b?'<button class="small alt" data-allow="'+i+'">'+t('allowThis')+'</button>':'')+
 '</div>').join(''):'<small>'+t('noRecords')+'</small>');
+document.querySelectorAll('[data-allow]').forEach(btn=>btn.onclick=()=>
+allowDomain(lastStatus.log[+btn.dataset.allow].d));
 if(s.updateVersion){$('updateBar').hidden=false;
-$('updateBar').innerHTML='⬆️ '+t('updateAvail')+': <b>v'+s.updateVersion+'</b> ('+
-t('current')+' v'+s.version+') — <a style="color:#bbf7d0" target="_blank" href="'+
-s.updateUrl+'">'+t('download')+'</a>'}}
+const url=/^https:\/\/github\.com\//.test(s.updateUrl)?s.updateUrl:'#';
+$('updateBar').innerHTML='⬆️ '+t('updateAvail')+': <b>v'+esc(s.updateVersion)+'</b> ('+
+t('current')+' v'+esc(s.version)+') — <a style="color:#bbf7d0" target="_blank" rel="noopener" href="'+
+esc(url)+'">'+t('download')+'</a>'}}
 async function refresh(){try{render(await api('/api/status'))}catch(e){}}
 async function act(name,body){$('msg').textContent='...';
 try{const r=await api('/api/'+name,body);$('msg').textContent=r.message||t('ok');refresh()}
@@ -205,7 +209,7 @@ dohurl:$('dohurl').value,bmode:+$('bmode').value,safes:$('safes').checked,
 rebind:$('rebind').checked,qlog:$('qlog').checked,cats:catMask(),
 allow:$('allow').value,block:$('block').value,local:$('local').value,blurl:$('blurl').value})}
 async function selfTest(){$('diagResult').textContent=t('testing');
-try{const r=await api('/api/selftest',{lang:lang});$('diagResult').innerHTML=r.lines.join('<br>')}
+try{const r=await api('/api/selftest',{lang:lang});$('diagResult').innerHTML=r.lines.map(esc).join('<br>')}
 catch(e){$('diagResult').textContent=t('error')}}
 async function exportBackup(){try{const r=await api('/api/backup');
 const blob=new Blob([JSON.stringify(r,null,2)],{type:'application/json'});
@@ -248,8 +252,10 @@ small{color:#94a3b8}.top{display:flex;justify-content:space-between;align-items:
 <form method="POST" action="/setup">
 <label data-i18n="ssid"></label><input name="ssid" required list="nets"><datalist id="nets">%NETS%</datalist>
 <label data-i18n="wifiPass"></label><input name="wpass" type="password">
+<label data-i18n="curPass"></label>
+<input name="curpass" type="password">
 <label data-i18n="adminPass"></label>
-<input name="apass" type="password" minlength="8" required>
+<input name="apass" type="password" minlength="8">
 <label data-i18n="staticIp"></label>
 <input name="sip" placeholder="192.168.1.53">
 <label data-i18n="gateway"></label><input name="gw" placeholder="192.168.1.1">
@@ -257,12 +263,12 @@ small{color:#94a3b8}.top{display:flex;justify-content:space-between;align-items:
 <p><small data-i18n="after"></small></p>
 </div></main><script>
 const I18N={pt:{intro:'Conecte o aparelho ao seu Wi-Fi de 2,4 GHz (ESP32 não usa 5 GHz) e crie a senha de administrador.',
-ssid:'Nome da rede (SSID)',wifiPass:'Senha do Wi-Fi',adminPass:'Senha de administrador (mín. 8 caracteres)',
+ssid:'Nome da rede (SSID)',wifiPass:'Senha do Wi-Fi',curPass:'Senha de administrador atual (só na recuperação de Wi-Fi; deixe vazia na primeira configuração)',adminPass:'Nova senha de administrador (mín. 8; na recuperação, vazia mantém a atual)',
 staticIp:'IP fixo (opcional; deixe vazio e reserve no roteador — recomendado)',
 gateway:'Gateway (só se usar IP fixo)',saveReboot:'Salvar e reiniciar',
 after:'Depois, aponte o DNS do roteador para o IP deste aparelho e acesse http://xoads.local.'},
 en:{intro:'Connect the device to your 2.4 GHz Wi-Fi (ESP32 does not use 5 GHz) and create the admin password.',
-ssid:'Network name (SSID)',wifiPass:'Wi-Fi password',adminPass:'Admin password (min. 8 characters)',
+ssid:'Network name (SSID)',wifiPass:'Wi-Fi password',curPass:'Current admin password (Wi-Fi recovery only; leave empty on first setup)',adminPass:'New admin password (8+; on recovery, empty keeps the current one)',
 staticIp:'Static IP (optional; leave empty and reserve it on the router — recommended)',
 gateway:'Gateway (only with a static IP)',saveReboot:'Save and reboot',
 after:'Then point your router DNS to this device IP and open http://xoads.local.'}};

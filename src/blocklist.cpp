@@ -82,33 +82,54 @@ bool Blocklist::openActive() {
 
 bool Blocklist::begin() {
   if (!LittleFS.begin(true)) return false;  // format on first boot
+  LittleFS.remove("/block_tmp.bin");        // legacy temp from <=1.1.0
   Preferences p;
   p.begin("xoads", true);
   char slot = p.getChar("blslot", 'a');
   p.end();
   snprintf(activePath_, sizeof(activePath_), "/block_%c.bin", slot == 'b' ? 'b' : 'a');
-  if (openActive()) return true;
-  // Active file corrupt/missing: fall back to the other slot before giving up.
-  activePath_[7] = (activePath_[7] == 'a') ? 'b' : 'a';
-  return openActive();  // false = seed list only; device still works
+  if (!openActive()) {
+    // Active file corrupt/missing: fall back to the other slot before
+    // giving up (e.g. power cut between flip and old-slot cleanup).
+    activePath_[7] = (activePath_[7] == 'a') ? 'b' : 'a';
+    if (!openActive()) return false;  // seed list only; device still works
+    Preferences w;
+    w.begin("xoads", false);
+    w.putChar("blslot", activePath_[7]);
+    w.end();
+  }
+  // Steady state = one copy. Drop the stale slot so the next update
+  // always fits next to the active list.
+  LittleFS.remove(inactivePath());
+  return true;
 }
 
-bool Blocklist::activateFile(const char* tmpPath) {
+bool Blocklist::activateFile(const char* path) {
   uint32_t count = 0;
-  if (!validateFile(tmpPath, &count)) { LittleFS.remove(tmpPath); return false; }
-  char next[16];
-  snprintf(next, sizeof(next), "/block_%c.bin", activePath_[7] == 'a' ? 'b' : 'a');
+  if (!validateFile(path, &count)) { LittleFS.remove(path); return false; }
+  char oldPath[16];
+  strncpy(oldPath, activePath_, sizeof(oldPath) - 1);
+  oldPath[sizeof(oldPath) - 1] = 0;
+  if (strcmp(path, oldPath) == 0) return openActive();  // already active
   if (file_) file_.close();
-  LittleFS.remove(next);
-  if (!LittleFS.rename(tmpPath, next)) { openActive(); return false; }
-  strncpy(activePath_, next, sizeof(activePath_) - 1);
+  strncpy(activePath_, path, sizeof(activePath_) - 1);
+  activePath_[sizeof(activePath_) - 1] = 0;
+  if (!openActive()) {
+    // Roll back: old slot is still on disk and becomes active again.
+    LittleFS.remove(path);
+    strncpy(activePath_, oldPath, sizeof(activePath_) - 1);
+    activePath_[sizeof(activePath_) - 1] = 0;
+    openActive();
+    return false;
+  }
   Preferences p;
   p.begin("xoads", false);
   p.putChar("blslot", activePath_[7]);
   p.putUInt("blcount", count);
   p.putULong("blupdated", (unsigned long)time(nullptr));
   p.end();
-  return openActive();
+  LittleFS.remove(oldPath);  // free the slot for the next update
+  return true;
 }
 
 bool Blocklist::containsHash(uint64_t h) {

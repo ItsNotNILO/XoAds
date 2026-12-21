@@ -63,7 +63,13 @@ int main() {
   assert(xoads::categoryMatch("graph.instagram.com", xoads::CAT_SOCIAL));
   assert(xoads::categoryMatch("www.youtube.com", xoads::CAT_STREAMING));
   assert(xoads::categoryMatch("www.roblox.com", xoads::CAT_GAMES));
-  assert(xoads::categoryMatch("evil.example.tk", xoads::CAT_MALWARE));
+  assert(xoads::categoryMatch("x.coinhive.com", xoads::CAT_MALWARE));
+  // v1.1.1: no whole-TLD blocking, no security-research sites.
+  assert(!xoads::categoryMatch("evil.example.tk", xoads::CAT_MALWARE));
+  assert(!xoads::categoryMatch("files.example.zip", xoads::CAT_MALWARE));
+  assert(!xoads::categoryMatch("www.virustotal.com", xoads::CAT_MALWARE));
+  assert(!xoads::categoryMatch("urlscan.io", xoads::CAT_MALWARE));
+  assert(xoads::categoryCount(xoads::CAT_MALWARE) == 23);
   assert(!xoads::categoryMatch("www.pornhub.com", 0));
   assert(!xoads::categoryMatch("www.pornhub.com", xoads::CAT_SOCIAL));
   assert(!xoads::categoryMatch("notpornhub.com", xoads::CAT_ADULT));
@@ -72,7 +78,7 @@ int main() {
                       xoads::CAT_STREAMING, xoads::CAT_GAMES, xoads::CAT_MALWARE}) {
     int n = xoads::categoryCount(bit);
     printf("category %d: %d domains\n", bit, n);
-    assert(n >= 30);
+    assert(bit == xoads::CAT_MALWARE ? n == 23 : n >= 30);
   }
 
   // --- v1.1: anti-rebinding ---
@@ -113,9 +119,84 @@ int main() {
   assert(!xoads::validHttpsUrl("http://dns.quad9.net/dns-query"));
   assert(!xoads::validHttpsUrl("https://nodot/path"));
   assert(xoads::validDomainList("example.com, sub.test.org"));
+  // v1.1.1: ';'/newline separators normalize to canonical commas.
+  char listNorm[1024];
+  assert(xoads::normalizeDomainList("Example.com; sub.test.org\n*.ads.test.org",
+                                    listNorm, sizeof(listNorm)));
+  assert(strcmp(listNorm, "example.com,sub.test.org,ads.test.org") == 0);
+  assert(!xoads::normalizeDomainList("ok.com; not a domain!!", listNorm, sizeof(listNorm)));
+  assert(xoads::normalizeDomainList("", listNorm, sizeof(listNorm)) && listNorm[0] == 0);
   assert(xoads::validDomainList(""));
   assert(!xoads::validDomainList("not a domain!!"));
   assert(!xoads::validDomainList("192.168.1.1"));
+
+  // --- v1.1.1: SafeSearch only rewrites real search/video hosts ---
+  assert(xoads::safeSearchTarget("www.google.com") != nullptr);
+  assert(xoads::safeSearchTarget("google.com") != nullptr);
+  assert(xoads::safeSearchTarget("www.google.com.br") != nullptr);
+  assert(xoads::safeSearchTarget("www.google.de") != nullptr);
+  assert(xoads::safeSearchTarget("www.google.co.uk") != nullptr);
+  assert(xoads::safeSearchTarget("mail.google.com") == nullptr);
+  assert(xoads::safeSearchTarget("drive.google.com") == nullptr);
+  assert(xoads::safeSearchTarget("maps.google.com") == nullptr);
+  assert(xoads::safeSearchTarget("forcesafesearch.google.com") == nullptr);
+  assert(xoads::safeSearchTarget("google.com.evil.com") == nullptr);
+  assert(xoads::safeSearchTarget("www.bing.com") != nullptr);
+  assert(xoads::safeSearchTarget("maps.bing.com") == nullptr);
+  assert(xoads::safeSearchTarget("strict.bing.com") == nullptr);
+  assert(xoads::safeSearchTarget("www.youtube.com") != nullptr);
+  assert(xoads::safeSearchTarget("m.youtube.com") != nullptr);
+  assert(xoads::safeSearchTarget("music.youtube.com") == nullptr);
+  assert(xoads::safeSearchTarget("restrict.youtube.com") == nullptr);
+  assert(xoads::safeSearchTarget("example.com") == nullptr);
+
+  // --- v1.1.1: upstream response binding ---
+  {
+    uint8_t resp[512] = {0};
+    put16(resp, 0xBEEF); put16(resp + 2, 0x8180); put16(resp + 4, 1);
+    size_t qn = encodeName("www.example.com", resp + 12, 500);
+    put16(resp + 12 + qn, 1); put16(resp + 12 + qn + 2, 1);
+    size_t rl = 12 + qn + 4;
+    assert(xoads::responseMatchesQuery(resp, rl, 0xBEEF, "www.example.com", 1, 1));
+    assert(!xoads::responseMatchesQuery(resp, rl, 0x1234, "www.example.com", 1, 1));
+    assert(!xoads::responseMatchesQuery(resp, rl, 0xBEEF, "evil.example.com", 1, 1));
+    assert(!xoads::responseMatchesQuery(resp, rl, 0xBEEF, "www.example.com", 28, 1));
+    put16(resp + 2, 0x0100);  // QR clear: a query, not a response
+    assert(!xoads::responseMatchesQuery(resp, rl, 0xBEEF, "www.example.com", 1, 1));
+  }
+
+  // --- v1.1.1: cache policy (errors/truncated never cached) ---
+  assert(xoads::cacheTtlSeconds(0x8180, 1, 300) == 300);
+  assert(xoads::cacheTtlSeconds(0x8180, 1, 999999) == 86400);
+  assert(xoads::cacheTtlSeconds(0x8182, 0, 0) == 0);    // SERVFAIL
+  assert(xoads::cacheTtlSeconds(0x8185, 0, 0) == 0);    // REFUSED
+  assert(xoads::cacheTtlSeconds(0x8183, 0, 0) == 60);   // NXDOMAIN
+  assert(xoads::cacheTtlSeconds(0x8180, 0, 0) == 60);   // NODATA
+  assert(xoads::cacheTtlSeconds(0x8380, 1, 300) == 0);  // TC
+  assert(xoads::cacheTtlSeconds(0x8180, 1, 0) == 0);
+
+  // --- v1.1.1: client UDP limit / EDNS ---
+  {
+    uint8_t q[512] = {0};
+    put16(q, 1); put16(q + 2, 0x0100); put16(q + 4, 1);
+    size_t qn = encodeName("example.com", q + 12, 500);
+    size_t pos = 12 + qn;
+    put16(q + pos, 1); put16(q + pos + 2, 1); pos += 4;
+    assert(xoads::clientUdpLimit(q, pos) == 512);        // no EDNS
+    put16(q + 10, 1);                                     // arcount = 1 (OPT)
+    q[pos] = 0; put16(q + pos + 1, 41); put16(q + pos + 3, 1232);
+    put32(q + pos + 5, 0); put16(q + pos + 9, 0);
+    assert(xoads::clientUdpLimit(q, pos + 11) == 1232);
+  }
+
+  // --- v1.1.1: normalizeDomain never silently truncates ---
+  {
+    char small[16];
+    assert(!normalizeDomain("averylongdomain.example.com", small, sizeof(small)));
+    char label[300];
+    memset(label, 'a', 64); strcpy(label + 64, ".example.com");
+    assert(!normalizeDomain(label, out, sizeof(out)));   // label > 63
+  }
 
   printf("all host tests passed\n");
   return 0;

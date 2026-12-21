@@ -15,7 +15,9 @@ Written from scratch.
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
 > real-board test is still pending. Treat **v1.1.0** as a pre-release
-> until that test happens.
+> until that test happens. This branch is the **v1.1.1** bug-fix
+> candidate (audit fixes, not released yet); the release kit below is
+> still v1.1.0.
 >
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
@@ -25,7 +27,10 @@ Written from scratch.
   needed after the first flash.
 - **Blocklist with A/B slots**: the binary list is validated (magic +
   CRC32 + sort order) before activation, so a power cut mid-update never
-  corrupts the active list. Optional weekly auto-update from a URL.
+  corrupts the active list. The new list is written into the inactive
+  slot (never a third temp copy), and the old slot is deleted after the
+  flip, so repeated updates always fit the flash. Optional weekly
+  auto-update from a URL.
 - **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
@@ -35,10 +40,13 @@ Written from scratch.
 - **Category switches** (all off by default): 🔞 adult, 🎰 gambling
   (including Brazilian betting sites), 📱 social networks, 🎬 streaming,
   🎮 online games and 🦠 extra malware/phishing. These are curated lists
-  of the best-known domains per category (501 domains total) — strong
+  of the best-known domains per category (438 domains total) — strong
   coverage, **not total**: a full adult list alone has tens of thousands
   of domains and cannot fit an ESP32. Adult also forces SafeSearch and
-  YouTube Restricted. The always-allow list always wins.
+  YouTube Restricted — and only the real search/video hosts are
+  rewritten, never Gmail/Drive. The malware list has no whole-TLD
+  entries and does not block security-research sites. The always-allow
+  list always wins.
 - **Security**: admin login, CSRF protection, per-client
   rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
   **validated TLS** for DoH/update checks/blocklist downloads (pinned
@@ -225,7 +233,11 @@ queries (opt-in) with one-click allow, diagnostics + self-test,
 settings backup (JSON, no passwords), new-version banner, OTA, reboot
 and factory reset. Holding **BOOT for 5 s** also resets everything. If Wi-Fi drops
 for more than 60 s, the board reopens the `XoAds-Setup` network so you
-can fix it without a reset.
+can fix it without a reset — on an already-configured board that
+recovery form requires the current admin password, and the panel/API
+stay locked until login (the public AP password unlocks nothing).
+Pause (5/30 min) pauses everything together: blocking, categories,
+SafeSearch and rebinding protection.
 
 ## FAQ
 

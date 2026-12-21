@@ -115,20 +115,16 @@ static const char kCatGames[] =
   "king.com zynga.com nianticlabs.com pokemongolive.com garena.com "
   "freefiremobile.com pubgmobile.com pubg.com krafton.com tencentgames.com "
   "mihoyo.com hoyoverse.com genshin.hoyoverse.com";
+// Extra malware/phishing: cryptominers, IP loggers and link-obfuscators.
+// Deliberately NO whole-TLD entries (blocking ".zip"/".tk" breaks legitimate
+// sites) and NO security-research services (VirusTotal, urlscan, abuse.ch
+// & friends are tools, not threats).
 static const char kCatMalware[] =
   "coinhive.com coinimp.com cryptoloot.pro minero.cc webmine.cz "
   "authedmine.com minemytraffic.com coinpot.co eobot.com freebitco.in "
   "grabify.link iplogger.org iplogger.com 2no.co iplogger.ru "
   "blasze.com blasze.tk blasze.ml checkshorturl.com unshorten.it "
-  "getlinkinfo.com wheregoes.com urlex.org urlscan.io virustotal.com "
-  "phishtank.com openphish.com urlhaus.abuse.ch malwarebazaar.abuse.ch "
-  "threatfox.abuse.ch feodotracker.abuse.ch sslbl.abuse.ch "
-  "tk ml ga cf gq top xyz click zip mov "
-  "country kim loan men party review science trade web cam "
-  "download racing stream win bid date faith loan mom "
-  "accountant cricket gdn icu rest bar buzz cyou "
-  "cfd sbs bond uno quest lol mom pics hair "
-  "beauty makeup skin care homes autos boats yachts";
+  "getlinkinfo.com wheregoes.com urlex.org";
 
 inline bool blobMatch(const char* blob, const char* domain) {
   const char* p = blob;
@@ -263,23 +259,144 @@ inline bool validHttpsUrl(const char* s) {
   size_t hostLen = slash ? (size_t)(slash - host) : strlen(host);
   return hostLen >= 4 && memchr(host, '.', hostLen) != nullptr;
 }
-// Comma/semicolon separated domain list; empty is valid.
-inline bool validDomainList(const char* s) {
-  if (!s) return false;
-  char buf[1024];
-  if (strlen(s) >= sizeof(buf)) return false;
-  strcpy(buf, s);
-  for (char* p = buf; *p; p++) if (*p == ';') *p = ',';
-  char* save = nullptr;
-  for (char* tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(nullptr, ",", &save)) {
-    while (*tok == ' ') tok++;
-    if (!*tok) continue;
-    // local-record form name=IP is validated by the caller separately;
-    // here a bare token must normalize as a domain.
+// Manual allow/block lists. Canonical form is comma-separated normalized
+// domains. Semicolons/newlines typed by the owner are normalized to commas
+// here (previously a ";" list was accepted but never matched anything).
+// Returns false on any token that is not a plausible domain.
+inline bool normalizeDomainList(const char* in, char* out, size_t outSize) {
+  if (!in || !out || outSize < 2) return false;
+  if (strlen(in) >= 1024) return false;
+  out[0] = 0;
+  size_t outLen = 0;
+  const char* p = in;
+  while (true) {
+    while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';' ||
+           *p == '\r' || *p == '\n') p++;
+    if (!*p) break;
+    const char* start = p;
+    while (*p && *p != ',' && *p != ';' && *p != '\r' && *p != '\n') p++;
+    char tok[300];
+    size_t tl = (size_t)(p - start);
+    if (tl >= sizeof(tok)) return false;
+    memcpy(tok, start, tl); tok[tl] = 0;
     char norm[256];
     if (!dnsutil::normalizeDomain(tok, norm, sizeof(norm))) return false;
+    size_t nl = strlen(norm);
+    if (outLen + nl + 2 > outSize) return false;
+    if (outLen) out[outLen++] = ',';
+    memcpy(out + outLen, norm, nl); outLen += nl; out[outLen] = 0;
   }
   return true;
+}
+inline bool validDomainList(const char* s) {
+  char buf[1024];
+  return normalizeDomainList(s, buf, sizeof(buf));
+}
+
+// --- SafeSearch / YouTube Restricted -------------------------------------
+// Only the actual search/video hosts are rewritten (Pi-hole style). The
+// v1.1.0 suffix match rewrote ANY google.com/youtube.com subdomain, so
+// enabling Adult broke mail.google.com / drive.google.com, and the target
+// hosts redirected to themselves.
+inline bool isGoogleSearchHost(const char* q) {
+  // [www.]google.<ccTLD|com|com.xx|co.xx> and nothing else.
+  const char* p = q;
+  if (strncmp(p, "www.", 4) == 0) p += 4;
+  if (strncmp(p, "google.", 7) != 0) return false;
+  const char* suf = p + 7;
+  if (!*suf || strchr(suf, '.') == suf) return false;
+  // suffix labels: 1 label of 2-3 letters, or com/co/net/org + 2 letters.
+  const char* dot = strchr(suf, '.');
+  auto alpha = [](const char* a, size_t n) {
+    for (size_t i = 0; i < n; i++) if (a[i] < 'a' || a[i] > 'z') return false;
+    return n > 0;
+  };
+  if (!dot) { size_t n = strlen(suf); return (n == 2 || n == 3) && alpha(suf, n); }
+  size_t first = (size_t)(dot - suf), second = strlen(dot + 1);
+  if (strchr(dot + 1, '.')) return false;
+  bool known = (first == 3 && (strncmp(suf, "com", 3) == 0 ||
+                               strncmp(suf, "net", 3) == 0 ||
+                               strncmp(suf, "org", 3) == 0)) ||
+               (first == 2 && strncmp(suf, "co", 2) == 0);
+  return known && second == 2 && alpha(dot + 1, 2);
+}
+inline const char* safeSearchTarget(const char* qname) {
+  if (!qname) return nullptr;
+  if (strcmp(qname, "forcesafesearch.google.com") == 0 ||
+      strcmp(qname, "restrict.youtube.com") == 0 ||
+      strcmp(qname, "strict.bing.com") == 0)
+    return nullptr;  // never rewrite the target onto itself
+  if (isGoogleSearchHost(qname)) return "forcesafesearch.google.com";
+  if (strcmp(qname, "bing.com") == 0 || strcmp(qname, "www.bing.com") == 0)
+    return "strict.bing.com";
+  if (strcmp(qname, "youtube.com") == 0 || strcmp(qname, "www.youtube.com") == 0 ||
+      strcmp(qname, "m.youtube.com") == 0 ||
+      strcmp(qname, "youtube-nocookie.com") == 0 ||
+      strcmp(qname, "www.youtube-nocookie.com") == 0)
+    return "restrict.youtube.com";
+  return nullptr;
+}
+
+// --- upstream response binding --------------------------------------------
+// A response is only accepted for the query it answers: QR set, same ID,
+// same single question (name/type/class). Stops LAN cache-poisoning with
+// spoofed answers that merely guess the upstream ID.
+inline bool responseMatchesQuery(const uint8_t* pkt, size_t len, uint16_t id,
+                                 const char* qname, uint16_t qtype,
+                                 uint16_t qclass) {
+  using namespace dnsutil;
+  if (len < 12 || get16(pkt) != id) return false;
+  if (!(get16(pkt + 2) & 0x8000)) return false;       // QR: must be response
+  if (get16(pkt + 4) != 1) return false;              // exactly one question
+  char name[256];
+  int end = parseName(pkt, len, 12, name, sizeof(name));
+  if (end < 0 || (size_t)end + 4 > len) return false;
+  return strcmp(name, qname) == 0 && get16(pkt + end) == qtype &&
+         get16(pkt + end + 2) == qclass;
+}
+
+// --- cache policy ----------------------------------------------------------
+// Seconds to cache a response, 0 = do not cache. Errors (SERVFAIL etc.)
+// are never cached; NXDOMAIN/NODATA get a short negative TTL; truncated
+// answers are never cached.
+inline uint32_t cacheTtlSeconds(uint16_t flags, uint16_t answerCount,
+                                uint32_t minTtl) {
+  if (flags & 0x0200) return 0;                       // TC
+  uint16_t rcode = flags & 0xF;
+  if (rcode == 3) return 60;                          // NXDOMAIN (negative)
+  if (rcode != 0) return 0;                           // SERVFAIL/REFUSED/...
+  if (answerCount == 0) return 60;                    // NODATA (negative)
+  if (minTtl == 0) return 0;
+  return minTtl > 86400 ? 86400 : minTtl;
+}
+
+// UDP response size the client can take: 512 without EDNS, else the OPT
+// record's advertised size (clamped to something sane for this device).
+inline size_t clientUdpLimit(const uint8_t* q, size_t len) {
+  using namespace dnsutil;
+  if (len < 12) return 512;
+  size_t pos = 12;
+  uint16_t qd = get16(q + 4);
+  for (int i = 0; i < qd; i++) {
+    int n = skipName(q, len, pos);
+    if (n < 0 || (size_t)n + 4 > len) return 512;
+    pos = (size_t)n + 4;
+  }
+  uint16_t total = get16(q + 6) + get16(q + 8) + get16(q + 10);
+  for (int i = 0; i < total; i++) {
+    int n = skipName(q, len, pos);
+    if (n < 0 || (size_t)n + 10 > len) return 512;
+    pos = (size_t)n;
+    uint16_t type = get16(q + pos), cls = get16(q + pos + 2);
+    uint16_t rdlen = get16(q + pos + 8);
+    if (type == 41) {  // OPT: class field = requestor UDP payload size
+      if (cls < 512) return 512;
+      return cls > 4096 ? 4096 : cls;
+    }
+    pos += 10 + rdlen;
+    if (pos > len) return 512;
+  }
+  return 512;
 }
 
 }  // namespace xoads

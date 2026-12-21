@@ -109,13 +109,15 @@ static void loadStats() {
   prefs.end();
 }
 
-struct LogEntry { char domain[80]; uint8_t clientLast; bool blocked; uint32_t atSec; };
+struct LogEntry { char domain[128]; uint8_t clientLast; bool blocked; uint32_t atSec; };
 static LogEntry queryLogRing[32];
 static uint8_t logHead = 0;
 static void logQuery(const char* domain, IPAddress client, bool blocked) {
   if (!cfg.queryLog) return;
   LogEntry& e = queryLogRing[logHead++ % 32];
   strncpy(e.domain, domain, sizeof(e.domain) - 1); e.domain[sizeof(e.domain) - 1] = 0;
+  if (strlen(domain) >= sizeof(e.domain))  // visible truncation marker
+    memcpy(e.domain + sizeof(e.domain) - 4, "...", 3);
   e.clientLast = client[3]; e.blocked = blocked; e.atSec = (millis() - bootMs) / 1000;
 }
 
@@ -238,11 +240,11 @@ static void cachePut(uint64_t key, const uint8_t* pkt, size_t len) {
   if (len > CACHE_MAX_PACKET || len < 12) return;
   uint8_t tmp[CACHE_MAX_PACKET];
   memcpy(tmp, pkt, len);
-  uint16_t rcode = get16(tmp + 2) & 0xF;
-  uint32_t ttl = walkRRs(tmp, len, 0, false);
-  if (ttl == 0) ttl = (rcode == 3 || get16(tmp + 6) == 0) ? 60 : 0;  // negative cache
+  uint32_t minTtl = walkRRs(tmp, len, 0, false);
+  // Errors (SERVFAIL/REFUSED/...) and truncated answers are never cached;
+  // NXDOMAIN/NODATA get a short negative TTL (see logic.h cacheTtlSeconds).
+  uint32_t ttl = xoads::cacheTtlSeconds(get16(tmp + 2), get16(tmp + 6), minTtl);
   if (ttl == 0) return;
-  if (ttl > 86400) ttl = 86400;
   CacheEntry* victim = &cache[0];
   for (auto& e : cache) {
     if (e.key == key || !e.len) { victim = &e; break; }
@@ -260,14 +262,14 @@ static void cachePut(uint64_t key, const uint8_t* pkt, size_t len) {
 // Build a response from the query: header + question + optional one answer.
 static size_t buildResponse(const uint8_t* q, size_t qlen, uint8_t* out, size_t outSize,
                             uint16_t rcode, const uint8_t* rdata, uint16_t rdlen,
-                            uint16_t answerType, uint32_t ttl) {
+                            uint16_t answerType, uint32_t ttl, bool truncated = false) {
   int qend = skipName(q, qlen, 12);
   if (qend < 0 || (size_t)qend + 4 > qlen) return 0;
   size_t questionLen = (qend + 4) - 12;
   size_t need = 12 + questionLen + (rdata ? 12 + rdlen : 0);
   if (need > outSize) return 0;
   memcpy(out, q, 12 + questionLen);
-  uint16_t flags = 0x8180 | (get16(q + 2) & 0x0100) | rcode;  // QR, RA, keep RD
+  uint16_t flags = 0x8180 | (get16(q + 2) & 0x0100) | rcode | (truncated ? 0x0200 : 0);
   put16(out + 2, flags);
   put16(out + 4, 1);
   put16(out + 6, rdata ? 1 : 0);
@@ -295,14 +297,14 @@ static size_t blockedResponse(const uint8_t* q, size_t qlen, uint16_t qtype,
     return buildResponse(q, qlen, out, outSize, 0, z, 16, 28, BLOCK_TTL); }
   return buildResponse(q, qlen, out, outSize, 0, nullptr, 0, 0, 0);    // NODATA
 }
-// SafeSearch / YouTube Restricted via CNAME, like Pi-hole's regex rewrites.
-static const char* safeSearchTarget(const char* qname) {
-  if (suffixMatch(qname, "google.com") || suffixMatch(qname, "google.com.br"))
-    return "forcesafesearch.google.com";
-  if (suffixMatch(qname, "bing.com")) return "strict.bing.com";
-  if (suffixMatch(qname, "youtube.com") || suffixMatch(qname, "youtube-nocookie.com"))
-    return "restrict.youtube.com";
-  return nullptr;
+// SafeSearch / YouTube Restricted via CNAME: only the real search/video
+// hosts are rewritten (xoads::safeSearchTarget in logic.h) — never
+// mail.google.com, drive.google.com or the target hosts themselves.
+// Truncated (TC) answer: tells a UDP client to retry over TCP instead of
+// silently dropping or mangling an oversized response.
+static size_t truncatedResponse(const uint8_t* q, size_t qlen, uint8_t* out,
+                                size_t outSize) {
+  return buildResponse(q, qlen, out, outSize, 0, nullptr, 0, 0, 0, true);
 }
 // Local records: "nas.lan=192.168.1.10;*.lab.lan=192.168.1.20"
 static bool localRecordIp(const char* qname, IPAddress& ip) {
@@ -372,7 +374,7 @@ struct Pending {
   IPAddress client; uint16_t clientPort = 0, clientId = 0, upstreamId = 0;
   uint32_t sentMs = 0; uint8_t tries = 0;
   uint16_t qlen = 0; uint8_t query[PENDING_MAX_PACKET];
-  char qname[128]; uint16_t qtype = 0, qclass = 1;
+  char qname[256]; uint16_t qtype = 0, qclass = 1;
 };
 static Pending pending[PENDING_SLOTS];
 
@@ -433,7 +435,8 @@ static size_t forwardDoH(const uint8_t* q, size_t qlen, uint8_t* out, size_t out
   size_t n = 0;
   if (code == 200) {
     int len = http.getSize();
-    if (len > 0 && (size_t)len <= outSize)
+    if (len > (int)outSize) n = outSize + 1;  // oversized sentinel
+    else if (len > 0)
       n = http.getStreamPtr()->readBytes(out, len);
   }
   http.end();
@@ -463,8 +466,10 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     logQuery(qname, client, true);
     return blockedResponse(q, qlen, qtype, out, outSize);
   }
-  if (safeSearchActive() && (qtype == 1 || qtype == 28)) {
-    if (const char* target = safeSearchTarget(qname)) {
+  // Pause means pause: blocking, categories, SafeSearch and rebinding
+  // protection all stop together (documented in the READMEs).
+  if (protectionActive() && safeSearchActive() && (qtype == 1 || qtype == 28)) {
+    if (const char* target = xoads::safeSearchTarget(qname)) {
       uint8_t rdata[128];
       size_t rl = encodeName(target, rdata, sizeof(rdata));
       if (rl) return buildResponse(q, qlen, out, outSize, 0, rdata, rl, 5, 300);
@@ -486,7 +491,14 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
 
   if (cfg.useDoH) {
     size_t n = forwardDoH(q, qlen, out, outSize);
+    if (n > outSize)  // answer too big for the buffer/transport
+      return tcp ? buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0)
+                 : truncatedResponse(q, qlen, out, outSize);
+    if (n >= 12 && !xoads::responseMatchesQuery(out, n, clientId, qname, qtype, qclass))
+      n = 0;  // answer does not belong to this question: discard
     if (n >= 12) {
+      if (!tcp && n > xoads::clientUdpLimit(q, qlen))
+        return truncatedResponse(q, qlen, out, outSize);
       if (answerIsBad(out, n, qname)) {
         stats.blocked++;
         return blockedResponse(q, qlen, qtype, out, outSize);
@@ -510,10 +522,11 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     while (c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(2);
     if (c.available() < 2) { c.stop(); stats.servfail++; return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
     size_t rlen = (c.read() << 8) | c.read();
-    if (rlen > outSize) { c.stop(); return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
+    if (rlen > outSize) { c.stop(); stats.servfail++; return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
     size_t got = c.readBytes(out, rlen);
     c.stop();
-    if (got == rlen && got >= 12) {
+    if (got == rlen && got >= 12 &&
+        xoads::responseMatchesQuery(out, got, clientId, qname, qtype, qclass)) {
       if (answerIsBad(out, got, qname)) {
         stats.blocked++;
         return blockedResponse(q, qlen, qtype, out, outSize);
@@ -548,14 +561,25 @@ static void pollUpstream() {
   IPAddress src = upstreamUdp.remoteIP();
   IPAddress up1, up2;
   up1.fromString(cfg.upstream1); up2.fromString(cfg.upstream2);
-  if (src != up1 && src != up2) return;  // spoofing guard
+  if (src != up1 && src != up2) { upstreamUdp.clear(); return; }  // spoofing guard
   static uint8_t buf[MAX_PACKET];
+  bool oversized = len > (int)sizeof(buf);
   len = upstreamUdp.read(buf, min(len, (int)sizeof(buf)));
   if (len < 12) return;
   uint16_t id = get16(buf);
   for (auto& p : pending) {
     if (!p.active || p.upstreamId != id) continue;
+    // Bind the answer to the question: a spoofed packet that only guesses
+    // the ID must not resolve (or kill) someone else's query.
+    if (!xoads::responseMatchesQuery(buf, len, id, p.qname, p.qtype, p.qclass))
+      continue;
     p.active = false;
+    if (oversized || (size_t)len > xoads::clientUdpLimit(p.query, p.qlen)) {
+      uint8_t out[600];
+      size_t n = truncatedResponse(p.query, p.qlen, out, sizeof(out));
+      if (n) sendUdp(p.client, p.clientPort, out, n);
+      return;
+    }
     if (answerIsBad(buf, len, p.qname)) {
       stats.blocked++;
       uint8_t out[600];
@@ -592,7 +616,8 @@ static void pollDnsUdp() {
   IPAddress client = dnsUdp.remoteIP();
   uint16_t port = dnsUdp.remotePort();
   static uint8_t q[MAX_PACKET], out[MAX_PACKET];
-  len = dnsUdp.read(q, min(len, (int)sizeof(q)));
+  if (len > (int)sizeof(q)) { dnsUdp.clear(); stats.dropped++; return; }
+  len = dnsUdp.read(q, len);
   if (len < 12) return;
   if (!isLanIp(client) || !rateOk(client)) { stats.dropped++; return; }
   int n = handleQuery(q, len, client, port, out, sizeof(out), false);
@@ -606,9 +631,12 @@ static void pollDnsTcp() {
   while (c.connected() && c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(2);
   if (c.available() >= 2 && isLanIp(c.remoteIP())) {
     size_t qlen = (c.read() << 8) | c.read();
-    static uint8_t q[MAX_PACKET], out[MAX_PACKET];
+    static uint8_t q[MAX_PACKET];
+    static uint8_t* out = nullptr;  // heap: 4 KB in BSS overflowed classic DRAM
+    if (!out) out = (uint8_t*)malloc(4096);
+    if (!out) { c.stop(); return; }
     if (qlen >= 12 && qlen <= sizeof(q) && c.readBytes(q, qlen) == qlen) {
-      int n = handleQuery(q, qlen, c.remoteIP(), c.remotePort(), out, sizeof(out), true);
+      int n = handleQuery(q, qlen, c.remoteIP(), c.remotePort(), out, 4096, true);
       if (n > 0) {
         uint8_t lb[2] = {(uint8_t)(n >> 8), (uint8_t)n};
         c.write(lb, 2); c.write(out, n);
@@ -647,8 +675,9 @@ static String salt() {
   prefs.end();
   return s;
 }
+static bool configured() { return cfg.adminHash.length() > 0; }
 static bool checkPassword(const String& pw) {
-  if (!cfg.adminHash.length()) return setupMode;
+  if (!cfg.adminHash.length()) return setupMode;  // virgin board only
   String h = sha256Hex(salt() + ":" + pw);
   if (h.length() != cfg.adminHash.length()) return false;
   uint8_t diff = 0;  // constant-time compare
@@ -656,7 +685,10 @@ static bool checkPassword(const String& pw) {
   return diff == 0;
 }
 static bool authed() {
-  if (setupMode) return true;
+  // Setup/recovery AP on an already-configured board must NOT unlock the
+  // API: the AP password is public. Only a virgin board (no admin hash
+  // yet) is open, and only until first setup creates the password.
+  if (setupMode && !configured()) return true;
   String cookie = server.header("Cookie");
   return sessionToken.length() && cookie.indexOf("session=" + sessionToken) >= 0;
 }
@@ -698,6 +730,19 @@ static bool jsonBool(const String& body, const char* key, bool dflt) {
   if (i < 0) return dflt;
   return body.substring(i + pat.length()).startsWith("true");
 }
+static String htmlEsc(const String& s) {
+  String out;
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else if (c == '\'') out += "&#39;";
+    else out += c;
+  }
+  return out;
+}
 static String jsonEsc(const String& s) {
   String out;
   for (size_t i = 0; i < s.length(); i++) {
@@ -728,7 +773,8 @@ static bool downloadBlocklist(String& message) {
   if (total <= 16 || total > (int)(16 + BLOCKLIST_MAX_DOMAINS * 8)) {
     message = "Tamanho inesperado."; http.end(); return false;
   }
-  File f = LittleFS.open("/block_tmp.bin", "w");
+  LittleFS.remove(gBlocklist.inactivePath());
+  File f = LittleFS.open(gBlocklist.inactivePath(), "w");
   if (!f) { message = "Sem espaço na flash."; http.end(); return false; }
   WiFiClient* stream = http.getStreamPtr();
   uint8_t buf[1024];
@@ -745,8 +791,8 @@ static bool downloadBlocklist(String& message) {
   }
   f.close();
   http.end();
-  if (remaining != 0) { LittleFS.remove("/block_tmp.bin"); message = "Download incompleto."; return false; }
-  if (!gBlocklist.activateFile("/block_tmp.bin")) {
+  if (remaining != 0) { LittleFS.remove(gBlocklist.inactivePath()); message = "Download incompleto."; return false; }
+  if (!gBlocklist.activateFile(gBlocklist.inactivePath())) {
     message = "Arquivo inválido (CRC/formato); lista anterior mantida.";
     return false;
   }
@@ -760,6 +806,7 @@ static void factoryReset() {
   prefs.end();
   LittleFS.remove("/block_a.bin");
   LittleFS.remove("/block_b.bin");
+  LittleFS.remove("/block_tmp.bin");
   delay(300);
   ESP.restart();
 }
@@ -865,12 +912,17 @@ static void setupWeb() {
   const char* hdrs[] = {"Cookie", "X-Requested-With"};
   server.collectHeaders(hdrs, 2);
   server.on("/", HTTP_GET, []() {
-    if (setupMode) {
+    if (setupMode || (recoveryAp && !authed())) {
+      // First setup (virgin board) or Wi-Fi recovery. On a configured
+      // board the form demands the current admin password (see /setup);
+      // the panel/API stay locked until login.
       String html = FPSTR(kSetupHtml);
       String nets;
       int n = WiFi.scanNetworks();
-      for (int i = 0; i < n && i < 20; i++)
-        nets += "<option value=\"" + jsonEsc(WiFi.SSID(i)) + "\">";
+      for (int i = 0; i < n && i < 20; i++) {
+        String ssid = htmlEsc(WiFi.SSID(i));  // neighbor SSIDs are untrusted
+        nets += "<option value=\"" + ssid + "\">" + ssid + "</option>";
+      }
       html.replace("%NETS%", nets);
       server.send(200, "text/html", html);
     } else {
@@ -878,12 +930,44 @@ static void setupWeb() {
     }
   });
   server.on("/setup", HTTP_POST, []() {
-    if (!setupMode) { server.send(403, "text/plain", "já configurado"); return; }
-    cfg.ssid = server.arg("ssid");
+    if (!setupMode && !recoveryAp) { server.send(403, "text/plain", "já configurado"); return; }
+    String ssid = server.arg("ssid");
+    String newPass = server.arg("apass");
+    String sip = server.arg("sip"), gw = server.arg("gw");
+    auto bad = [](const char* msg) {
+      server.send(400, "text/html", String("<meta charset=utf-8><p>") + msg + "</p>");
+    };
+    if (!ssid.length()) { bad("Informe o nome da rede / Enter the network name."); return; }
+    if ((sip.length() && !xoads::validIPv4(sip.c_str())) ||
+        (gw.length() && !xoads::validIPv4(gw.c_str()))) {
+      bad("IP fixo/gateway inválido / Invalid static IP/gateway."); return;
+    }
+    if (configured()) {
+      // Recovery on a configured board: current admin password required,
+      // rate-limited like login. The public AP password alone unlocks
+      // nothing. New admin password is optional here (blank = keep).
+      uint32_t now = millis();
+      if (now - loginWindowMs > 60000) { loginWindowMs = now; loginFails = 0; }
+      if (loginFails >= 5) { server.send(429, "text/plain", "rate"); return; }
+      if (!checkPassword(server.arg("curpass"))) {
+        loginFails++;
+        server.send(401, "text/html",
+                    "<meta charset=utf-8><p>Senha de administrador incorreta / "
+                    "Wrong admin password.</p>");
+        return;
+      }
+      if (newPass.length() && newPass.length() < 8) {
+        bad("Nova senha: mínimo 8 caracteres / New password: 8+ characters."); return;
+      }
+    } else if (newPass.length() < 8) {
+      bad("Senha de administrador: mínimo 8 caracteres / Admin password: 8+ characters.");
+      return;
+    }
+    cfg.ssid = ssid;
     cfg.wifiPass = server.arg("wpass");
-    cfg.adminHash = sha256Hex(salt() + ":" + server.arg("apass"));
-    cfg.staticIp = server.arg("sip");
-    cfg.gateway = server.arg("gw");
+    if (newPass.length()) cfg.adminHash = sha256Hex(salt() + ":" + newPass);
+    cfg.staticIp = sip;
+    cfg.gateway = gw;
     saveConfig();
     server.send(200, "text/html",
                 "<meta charset=utf-8><p>Salvo. Reiniciando… aponte o DNS do roteador "
@@ -894,6 +978,7 @@ static void setupWeb() {
   // Captive-portal probes (Android/Windows/iOS).
   for (const char* p : {"/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"})
     server.on(p, HTTP_GET, []() {
+      if (!setupMode && !recoveryAp) { server.send(404, "text/plain", "not found"); return; }
       server.sendHeader("Location", "http://192.168.4.1/");
       server.send(302, "text/plain", "");
     });
@@ -966,25 +1051,45 @@ static void setupWeb() {
   server.on("/api/config", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     String b = server.arg("plain");
-    if (hasKey(b, "up1")) cfg.upstream1 = jsonStr(b, "up1");
-    if (hasKey(b, "up2")) cfg.upstream2 = jsonStr(b, "up2");
+    // Same validation as backup import, all-or-nothing: a bad field
+    // rejects the whole save instead of half-applying it.
+    String up1 = hasKey(b, "up1") ? jsonStr(b, "up1") : cfg.upstream1;
+    String up2 = hasKey(b, "up2") ? jsonStr(b, "up2") : cfg.upstream2;
+    String dohurl = hasKey(b, "dohurl") ? jsonStr(b, "dohurl") : cfg.dohUrl;
+    String blurl = hasKey(b, "blurl") ? jsonStr(b, "blurl") : cfg.blocklistUrl;
+    String allowRaw = hasKey(b, "allow") ? jsonStr(b, "allow") : cfg.allowList;
+    String blockRaw = hasKey(b, "block") ? jsonStr(b, "block") : cfg.blockList;
+    String local = hasKey(b, "local") ? jsonStr(b, "local") : cfg.localRecords;
+    long bmode = jsonNum(b, "bmode", cfg.blockMode);
+    long cats = jsonNum(b, "cats", cfg.cats);
+    char allowNorm[1024], blockNorm[1024];
+    if (!xoads::validIPv4(up1.c_str()) || !xoads::validIPv4(up2.c_str()) ||
+        (dohurl.length() && !xoads::validHttpsUrl(dohurl.c_str())) ||
+        (blurl.length() && !xoads::validHttpsUrl(blurl.c_str())) ||
+        !xoads::normalizeDomainList(allowRaw.c_str(), allowNorm, sizeof(allowNorm)) ||
+        !xoads::normalizeDomainList(blockRaw.c_str(), blockNorm, sizeof(blockNorm)) ||
+        !validLocalRecords(local) || bmode < 0 || bmode > 1 ||
+        cats < 0 || cats > 0x3F) {
+      sendJson("{\"ok\":false,\"message\":\"Configuração inválida — confira IPs, URLs e listas (domínios separados por vírgula). / Invalid settings — check IPs, URLs and lists (comma-separated domains).\"}");
+      return;
+    }
+    cfg.upstream1 = up1; cfg.upstream2 = up2;
     cfg.useDoH = jsonBool(b, "doh", cfg.useDoH);
-    if (hasKey(b, "dohurl")) cfg.dohUrl = jsonStr(b, "dohurl");
-    cfg.blockMode = (uint8_t)jsonNum(b, "bmode", cfg.blockMode);
+    cfg.dohUrl = dohurl;
+    cfg.blockMode = (uint8_t)bmode;
     cfg.safeSearch = jsonBool(b, "safes", cfg.safeSearch);
     cfg.rebind = jsonBool(b, "rebind", cfg.rebind);
     cfg.queryLog = jsonBool(b, "qlog", cfg.queryLog);
-    if (hasKey(b, "cats")) cfg.cats = (uint8_t)(jsonNum(b, "cats", cfg.cats) & 0x3F);
-    if (hasKey(b, "allow")) cfg.allowList = jsonStr(b, "allow");
-    if (hasKey(b, "block")) cfg.blockList = jsonStr(b, "block");
-    if (hasKey(b, "local")) cfg.localRecords = jsonStr(b, "local");
-    if (hasKey(b, "blurl")) cfg.blocklistUrl = jsonStr(b, "blurl");
+    cfg.cats = (uint8_t)cats;
+    cfg.allowList = allowNorm; cfg.blockList = blockNorm;
+    cfg.localRecords = local; cfg.blocklistUrl = blurl;
     saveConfig();
     sendJson("{\"ok\":true,\"message\":\"Configuração salva.\"}");
   });
   server.on("/api/pause", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     long minutes = jsonNum(server.arg("plain"), "minutes", 5);
+    if (minutes < 1 || minutes > 1440) minutes = 5;
     cfg.pauseUntilMs = millis() + minutes * 60000UL;
     sendJson("{\"ok\":true,\"message\":\"Pausado por " + String(minutes) + " min.\"}");
   });
@@ -1006,11 +1111,12 @@ static void setupWeb() {
     []() {
       if (!authed()) { server.send(401, "application/json", "{\"error\":\"unauthorized\"}"); return; }
       if (listUploadTooBig) {
+        LittleFS.remove(gBlocklist.inactivePath());
         sendJson("{\"ok\":false,\"message\":\"Arquivo grande demais; lista anterior mantida.\"}");
         return;
       }
-      if (!listUploadOk || !gBlocklist.activateFile("/block_tmp.bin")) {
-        LittleFS.remove("/block_tmp.bin");
+      if (!listUploadOk || !gBlocklist.activateFile(gBlocklist.inactivePath())) {
+        LittleFS.remove(gBlocklist.inactivePath());
         sendJson("{\"ok\":false,\"message\":\"Arquivo inválido (CRC/formato); lista anterior mantida.\"}");
         return;
       }
@@ -1025,8 +1131,8 @@ static void setupWeb() {
         listUploadOk = false;
         listUploadTooBig = false;
         listUploadBytes = 0;
-        LittleFS.remove("/block_tmp.bin");
-        listUploadFile = LittleFS.open("/block_tmp.bin", "w");
+        LittleFS.remove(gBlocklist.inactivePath());
+        listUploadFile = LittleFS.open(gBlocklist.inactivePath(), "w");
         listUploadOk = (bool)listUploadFile;
       } else if (up.status == UPLOAD_FILE_WRITE) {
         esp_task_wdt_reset();
@@ -1042,7 +1148,7 @@ static void setupWeb() {
         if (listUploadFile) listUploadFile.close();
       } else if (up.status == UPLOAD_FILE_ABORTED) {
         if (listUploadFile) listUploadFile.close();
-        LittleFS.remove("/block_tmp.bin");
+        LittleFS.remove(gBlocklist.inactivePath());
         listUploadOk = false;
       }
     });
@@ -1108,11 +1214,13 @@ static void setupWeb() {
     String sip = jsonStr(b, "staticIp"), gw = jsonStr(b, "gateway");
     String mask = jsonStr(b, "netmask");
     long bmode = jsonNum(b, "bmode", 0), cats = jsonNum(b, "cats", 0);
+    char allowNorm[1024], blockNorm[1024];
     if (!xoads::validIPv4(up1.c_str()) || !xoads::validIPv4(up2.c_str()) ||
         (dohurl.length() && !xoads::validHttpsUrl(dohurl.c_str())) ||
         (blurl.length() && !xoads::validHttpsUrl(blurl.c_str())) ||
-        !xoads::validDomainList(allow.c_str()) ||
-        !xoads::validDomainList(block.c_str()) || !validLocalRecords(local) ||
+        !xoads::normalizeDomainList(allow.c_str(), allowNorm, sizeof(allowNorm)) ||
+        !xoads::normalizeDomainList(block.c_str(), blockNorm, sizeof(blockNorm)) ||
+        !validLocalRecords(local) ||
         (sip.length() && !xoads::validIPv4(sip.c_str())) ||
         (gw.length() && !xoads::validIPv4(gw.c_str())) ||
         (mask.length() && !xoads::validIPv4(mask.c_str())) ||
@@ -1124,7 +1232,7 @@ static void setupWeb() {
     cfg.rebind = jsonBool(b, "rebind", true);
     cfg.queryLog = jsonBool(b, "qlog", false);
     cfg.cats = (uint8_t)cats;
-    cfg.allowList = allow; cfg.blockList = block;
+    cfg.allowList = allowNorm; cfg.blockList = blockNorm;
     cfg.localRecords = local; cfg.blocklistUrl = blurl;
     cfg.staticIp = sip; cfg.gateway = gw;
     if (mask.length()) cfg.netmask = mask;
@@ -1175,7 +1283,7 @@ static void setupWeb() {
     server.send(200, "text/plain", m);
   });
   server.onNotFound([]() {
-    if (setupMode) {
+    if (setupMode || recoveryAp) {
       server.sendHeader("Location", "http://192.168.4.1/");
       server.send(302, "text/plain", "");
     } else server.send(404, "text/plain", "not found");
