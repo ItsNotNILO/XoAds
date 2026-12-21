@@ -5,10 +5,8 @@ sem remote, sem push, nenhum repositório criado no GitHub.
 
 ## Pendências antes de publicar
 
-- [ ] **Licença — decisão do Danilo**: MIT (liberada pra tudo) ou PolyForm
-      Noncommercial 1.0.0 (igual ao PowerMonitor, proíbe uso comercial por
-      terceiros). Não há arquivo LICENSE de propósito; os READMEs dizem
-      "license to be defined before the first release".
+- [x] **Licença — MIT** (decisão do Danilo em 21/12/2026, liberada pra tudo).
+      Arquivo LICENSE incluído e READMEs atualizados.
 - [ ] **Teste em placa real** (ESP32-C3 Super Mini): gravar o kit v1.0.2,
       configurar Wi-Fi/IP reservado, enviar a blocklist, apontar o DNS do
       roteador e corrigir o que aparecer. Só depois tirar o aviso de

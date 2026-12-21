@@ -225,4 +225,4 @@ tests/host_test.cpp               testes de host
 
 ## Licença
 
-Licença a definir antes da primeira release.
+MIT — veja [LICENSE](LICENSE). Use, modifique, venda: só mantenha o aviso de copyright.

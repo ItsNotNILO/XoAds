@@ -220,4 +220,4 @@ tests/host_test.cpp               host tests
 
 ## License
 
-License to be defined before the first release.
+MIT — see [LICENSE](LICENSE). Use it, modify it, sell it: just keep the copyright notice.
