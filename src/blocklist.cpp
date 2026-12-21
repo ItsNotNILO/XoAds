@@ -1,0 +1,139 @@
+#include "blocklist.h"
+#include <Preferences.h>
+#include "config.h"
+#include "dnsutil.h"
+
+Blocklist gBlocklist;
+static const char kMagic[8] = {'D', 'B', 'L', 'K', '1', 0, 0, 0};
+static constexpr size_t kHeader = 16;
+
+static uint32_t rd32le(const uint8_t* p) {
+  return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+static uint64_t rd64le(const uint8_t* p) {
+  uint64_t v = 0;
+  for (int i = 7; i >= 0; i--) v = (v << 8) | p[i];
+  return v;
+}
+
+void Blocklist::bloomAdd(uint64_t h) {
+  uint32_t a = (uint32_t)h, b = (uint32_t)(h >> 32) | 1;
+  for (int i = 0; i < 4; i++) {
+    uint32_t bit = (a + i * b) % (kBloomBytes * 8);
+    bloom_[bit >> 3] |= 1 << (bit & 7);
+  }
+}
+bool Blocklist::bloomMaybe(uint64_t h) const {
+  uint32_t a = (uint32_t)h, b = (uint32_t)(h >> 32) | 1;
+  for (int i = 0; i < 4; i++) {
+    uint32_t bit = (a + i * b) % (kBloomBytes * 8);
+    if (!(bloom_[bit >> 3] & (1 << (bit & 7)))) return false;
+  }
+  return true;
+}
+
+bool Blocklist::validateFile(const char* path, uint32_t* countOut) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  uint8_t hdr[kHeader];
+  if (f.read(hdr, kHeader) != (int)kHeader || memcmp(hdr, kMagic, 8) != 0) { f.close(); return false; }
+  uint32_t count = rd32le(hdr + 8), expectCrc = rd32le(hdr + 12);
+  if (count == 0 || count > BLOCKLIST_MAX_DOMAINS) { f.close(); return false; }
+  if ((uint64_t)f.size() != kHeader + (uint64_t)count * 8) { f.close(); return false; }
+  uint32_t crc = 0xFFFFFFFFu;
+  uint8_t buf[512];
+  uint64_t prev = 0;
+  for (uint32_t i = 0; i < count;) {
+    int want = (int)min<uint32_t>(sizeof(buf), (count - i) * 8);
+    if (f.read(buf, want) != want) { f.close(); return false; }
+    crc = dnsutil::crc32(buf, want, crc);
+    for (int j = 0; j < want; j += 8) {  // must be strictly sorted for binary search
+      uint64_t v = rd64le(buf + j);
+      if (i + j / 8 > 0 && v <= prev) { f.close(); return false; }
+      prev = v;
+    }
+    i += want / 8;
+  }
+  f.close();
+  if (dnsutil::crc32Finish(crc) != expectCrc) return false;
+  if (countOut) *countOut = count;
+  return true;
+}
+
+bool Blocklist::openActive() {
+  if (file_) file_.close();
+  memset(bloom_, 0, sizeof(bloom_));
+  count_ = 0;
+  uint32_t count = 0;
+  if (!validateFile(activePath_, &count)) return false;
+  file_ = LittleFS.open(activePath_, "r");
+  if (!file_) return false;
+  count_ = count;
+  uint8_t buf[512];
+  file_.seek(kHeader);
+  for (uint32_t i = 0; i < count;) {
+    int want = (int)min<uint32_t>(sizeof(buf), (count - i) * 8);
+    if (file_.read(buf, want) != want) break;
+    for (int j = 0; j < want; j += 8) bloomAdd(rd64le(buf + j));
+    i += want / 8;
+  }
+  return true;
+}
+
+bool Blocklist::begin() {
+  if (!LittleFS.begin(true)) return false;  // format on first boot
+  Preferences p;
+  p.begin("xoads", true);
+  char slot = p.getChar("blslot", 'a');
+  p.end();
+  snprintf(activePath_, sizeof(activePath_), "/block_%c.bin", slot == 'b' ? 'b' : 'a');
+  if (openActive()) return true;
+  // Active file corrupt/missing: fall back to the other slot before giving up.
+  activePath_[7] = (activePath_[7] == 'a') ? 'b' : 'a';
+  return openActive();  // false = seed list only; device still works
+}
+
+bool Blocklist::activateFile(const char* tmpPath) {
+  uint32_t count = 0;
+  if (!validateFile(tmpPath, &count)) { LittleFS.remove(tmpPath); return false; }
+  char next[16];
+  snprintf(next, sizeof(next), "/block_%c.bin", activePath_[7] == 'a' ? 'b' : 'a');
+  if (file_) file_.close();
+  LittleFS.remove(next);
+  if (!LittleFS.rename(tmpPath, next)) { openActive(); return false; }
+  strncpy(activePath_, next, sizeof(activePath_) - 1);
+  Preferences p;
+  p.begin("xoads", false);
+  p.putChar("blslot", activePath_[7]);
+  p.putUInt("blcount", count);
+  p.putULong("blupdated", (unsigned long)time(nullptr));
+  p.end();
+  return openActive();
+}
+
+bool Blocklist::containsHash(uint64_t h) {
+  if (!count_ || !file_ || !bloomMaybe(h)) return false;
+  uint32_t lo = 0, hi = count_;
+  uint8_t buf[8];
+  while (lo < hi) {
+    uint32_t mid = lo + (hi - lo) / 2;
+    file_.seek(kHeader + (size_t)mid * 8);
+    if (file_.read(buf, 8) != 8) return false;
+    uint64_t v = rd64le(buf);
+    if (v == h) return true;
+    if (v < h) lo = mid + 1; else hi = mid;
+  }
+  return false;
+}
+
+bool Blocklist::containsDomain(const char* domain) {
+  // Check the domain and every parent suffix: a list entry for
+  // "doubleclick.net" must block "ad.doubleclick.net".
+  const char* p = domain;
+  while (true) {
+    if (containsHash(dnsutil::fnv1a64(p))) return true;
+    const char* dot = strchr(p, '.');
+    if (!dot || !strchr(dot + 1, '.')) return false;  // stop before bare TLD
+    p = dot + 1;
+  }
+}

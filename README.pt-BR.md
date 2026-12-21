@@ -1,0 +1,228 @@
+# 🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32
+
+[🇺🇸 English](README.md) | 🇧🇷 Português
+
+O Xô Ads é um servidor DNS (sinkhole) que roda numa plaquinha ESP32
+barata: todo aparelho da rede pergunta os domínios pra ele; domínio de
+anúncio/rastreador recebe resposta vazia (`0.0.0.0`) e o anúncio nunca
+carrega. O resto é resolvido normalmente via upstream (Quad9/Cloudflare
+por padrão, DNS-over-HTTPS opcional).
+
+Escrito do zero.
+
+> ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
+> compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
+> o primeiro teste em hardware real ainda está pendente. Trate a v1.0.2
+> como pré-release até esse teste acontecer. Um site do projeto também
+> está a caminho.
+
+## O que ele faz melhor
+
+- **OTA pela web** com partições duplas A/B e rollback — sem cabo USB
+  depois da primeira gravação.
+- **Blocklist com slots A/B**: o arquivo binário é validado (magic +
+  CRC32 + ordenação) antes de ativar, então queda de energia no meio da
+  atualização não corrompe a lista ativa. Atualização automática semanal
+  opcional a partir de uma URL.
+- **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
+  primeira parte é pego inspecionando a resposta.
+- **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
+- **Cache** de 48 respostas completas com envelhecimento de TTL e cache
+  negativo; 20 consultas simultâneas em voo, retry no upstream secundário
+  em 900 ms e SERVFAIL em 2,8 s — o cliente nunca fica pendurado.
+- **Segurança**: login de administrador, proteção CSRF, painel só na LAN,
+  rate-limit por cliente, guarda anti-spoofing de upstream, cookie
+  `SameSite=Strict`.
+- **Observabilidade**: painel de estatísticas, `/healthz`, `/metrics`
+  (Prometheus) e log de consultas recentes **desligado por padrão**
+  (privacidade).
+- **Testes de host** do parser DNS/hash/CRC (`tests/host_test.cpp`).
+
+Deixado de fora de propósito, pra manter o firmware enxuto: catálogo de
+60+ listas, controle parental completo, descoberta de aparelhos na LAN e
+DoH como padrão (upstream UDP tem latência muito menor num ESP32; DoH é
+opção no painel). SafeSearch e YouTube restrito estão incluídos como
+interruptor simples.
+
+## O que bloqueia — e o que não bloqueia
+
+✅ Anúncios e rastreadores em sites, apps, Smart TVs e jogos mobile.
+
+❌ **Anúncio do YouTube, Instagram e Facebook não some**: ele vem do
+mesmo domínio do conteúdo. Isso vale pra qualquer bloqueador DNS,
+Pi-hole incluso. Pra isso, bloqueador no navegador.
+
+Outras limitações honestas:
+
+- App com DNS criptografado embutido (DoH próprio, "DNS privado" do
+  Android) **foge** do filtro. Desative o DNS privado nos aparelhos ou
+  bloqueie no roteador.
+- Se a plaquinha desligar/travar, a casa fica sem resolver nomes ("sem
+  internet") até ela voltar — é o preço de um DNS único e barato. O
+  watchdog reinicia em ~30 s se algo travar; use uma fonte USB decente e,
+  pra redundância de verdade, uma segunda plaquinha.
+- Wi-Fi só **2,4 GHz** (limite do ESP32). Consumo ~0,5 W.
+
+## Hardware
+
+Qualquer placa ESP32 / ESP32-C3 / ESP32-S3 com Wi-Fi e **4 MB+ de flash**
+(ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
+Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
+É preciso um cabo USB **de dados** pra primeira gravação.
+
+## Instalar sem compilar (kit da release)
+
+O kit da release traz a imagem **factory** completa (bootloader +
+partições + firmware num arquivo só) e a `blocklist.bin` pronta com
+69.234 domínios (OISD small):
+
+- ESP32-C3 Super Mini: `XoAds-v1.0.2-ESP32-C3-factory.bin`
+- ESP32 clássica (DevKit): `XoAds-v1.0.2-ESP32-factory.bin`
+
+Gravação pelo navegador, sem instalar nada: abra o
+[Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
+no **Chrome ou Edge** do PC (Web Serial; não conte com o Brave), conecte a
+placa com cabo USB **de dados**, segure **BOOT**, aperte **RST/EN**, solte
+o BOOT, clique em **Connect** e escolha a porta da placa. Depois
+**Choose a file…** no arquivo factory da sua placa, confira
+**Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
+
+Os arquivos `firmware-*-v1.0.2.bin` (sem "factory") são só o aplicativo:
+servem para OTA pelo painel, **não** para a primeira gravação.
+
+Depois da primeira configuração (abaixo), entre no painel
+`http://xoads.local`, em **Configuração → Blocklist pronta** escolha a
+`blocklist.bin` do kit e clique em **Enviar blocklist do PC**. Não
+precisa hospedar arquivo nem rodar Python.
+
+## Primeira configuração
+
+1. Ligue a plaquinha numa fonte USB. Ela cria a rede Wi-Fi
+   **`XoAds-Setup`** (senha `xoads-setup`).
+2. Conecte nela e abra **http://192.168.4.1** (desligue os dados móveis
+   se a página não abrir). Escolha seu Wi-Fi de 2,4 GHz, crie a senha de
+   administrador e salve. Ela reinicia e entra na sua rede.
+3. Descubra o IP dela (lista de clientes do roteador, ou
+   `http://xoads.local`) e **reserve esse IP no roteador** (DHCP
+   reservation) pra ele nunca mudar. Sem reserva, um reboot do roteador
+   pode dar outro IP e quebrar o DNS da casa.
+
+## Apontar a casa pro Xô Ads
+
+**Roteador (recomendado, cobre tudo):** página do roteador (geralmente
+`192.168.1.1` ou `192.168.0.1`) → **LAN / DHCP** → **DNS primário** = IP
+da plaquinha, **DNS secundário vazio** (ou o mesmo IP — se colocar
+`8.8.8.8`, os aparelhos fogem do filtro). Salve e reconecte os aparelhos.
+
+Se o roteador da operadora travar essa opção, configure por aparelho:
+
+- **Windows:** Configurações → Rede e internet → Wi-Fi → Propriedades →
+  Atribuição de servidor DNS → Manual → IPv4 → DNS preferencial = IP da
+  plaquinha. No Chrome/Edge, deixe "Usar DNS seguro" no padrão do sistema.
+- **Android:** Wi-Fi → engrenagem da rede → Avançado → IP estático →
+  DNS 1 = IP da plaquinha; e em **DNS privado** escolha **Desativado**.
+- **iPhone:** Wi-Fi → (i) → Configurar DNS → Manual → só o IP da
+  plaquinha.
+- **Smart TV:** Rede → Configurações de IP → DNS manual = IP da
+  plaquinha.
+
+Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
+`0.0.0.0`; `nslookup exemplo.com <IP-da-plaquinha>` resolve normal.
+
+## Blocklist
+
+O firmware vem só com uma lista-semente embutida (~80 domínios dos piores
+rastreadores) — a lista completa **não** vai dentro do firmware. O kit
+traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
+pelo painel. Para gerar uma nova no PC:
+
+```bash
+python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
+```
+
+A OISD small (~69 mil domínios) cabe nos slots A/B de uma flash de 4 MB
+(limite de 75 mil). Listas maiores (AdGuard DNS Filter ~207 mil, HaGeZi
+Multi ~202 mil) estouram esse limite: o builder poda subdomínios
+redundantes e, se ainda passar, mantém os domínios mais gerais — mas uma
+lista curada do tamanho certo bloqueia melhor que uma gigante truncada.
+Numa placa de 8 MB, suba o `--max` e ajuste as partições. Envie o
+arquivo gerado pelo painel ou hospede onde a plaquinha consiga baixar
+(GitHub raw do seu fork, NAS, ou `python3 -m http.server` pra teste),
+cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
+blocklist agora**. Com a URL salva, ela se atualiza sozinha uma vez por
+semana. Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
+lista simples de domínios; `--allow dominio` exclui falsos positivos.
+
+> Nota de integridade: o download HTTPS usa `setInsecure()` (sem validar
+> certificado) — a proteção é o CRC32 + validação de formato/ordenação
+> antes de ativar, e a lista antiga é mantida se algo falhar. Quem
+> controlar a rede poderia servir uma lista adulterada válida; se isso te
+> preocupa, hospede em rede local ou fixe o certificado raiz no código.
+
+## Painel web (`http://xoads.local`)
+
+Estatísticas, pausar/retomar (5/30 min), upstreams, DoH opcional, modo de
+bloqueio (IP nulo ou NXDOMAIN), SafeSearch/YouTube restrito, listas
+permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
+`*.lab.lan=...`), consultas recentes (opt-in), OTA, reiniciar e reset de
+fábrica. Segurar o botão **BOOT por 5 s** também reseta tudo. Se o Wi-Fi
+cair por mais de 60 s, ela reabre a rede `XoAds-Setup` pra você corrigir
+sem resetar.
+
+## Perguntas frequentes
+
+**Atrapalha o ping no League of Legends ou em outros jogos?**
+Não. O DNS só é usado ao abrir o jogo/fazer login; a partida em si não
+usa DNS, então ping e gameplay ficam intocados.
+
+**Downloads na Steam, Epic, Ubisoft?**
+Normais, em velocidade cheia. Os downloads vêm de CDNs que não estão na
+blocklist, e o DNS só entra no começo.
+
+**E se a plaquinha cair?**
+O watchdog reinicia ela em ~30 s. Enquanto estiver fora, a resolução de
+nomes falha na casa inteira — é o preço de um DNS único. Um DNS
+secundário no roteador manteria a casa online, mas deixaria os aparelhos
+fugirem do filtro quando quisessem; por isso a recomendação é deixar
+vazio e usar uma fonte USB decente.
+
+**Precisa de um PC ligado o tempo todo?**
+Não. Só a plaquinha numa fonte USB, ~0,5 W.
+
+## Compilar do código-fonte
+
+Com [PlatformIO](https://platformio.org/install) instalado:
+
+```bash
+pio run -e esp32dev -t upload      # ESP32 clássica (DevKit v1)
+pio run -e esp32-c3 -t upload      # ESP32-C3
+pio run -e esp32-s3 -t upload      # ESP32-S3
+pio device monitor                 # log serial (115200)
+```
+
+Depois da primeira gravação, atualizações são pelo painel web (OTA):
+`pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`; envie esse
+arquivo em **Sistema → Atualizar firmware** no painel.
+
+Testes de host (parser DNS/hash/CRC, sem placa):
+
+```bash
+g++ -std=c++17 -I src tests/host_test.cpp -o /tmp/host_test && /tmp/host_test
+```
+
+## Estrutura do projeto
+
+```
+platformio.ini / partitions.csv   build + layout de flash com OTA A/B
+src/main.cpp                      proxy DNS, cache, painel, portal, OTA
+src/blocklist.{h,cpp}             Bloom filter + busca binária em LittleFS
+src/dnsutil.h                     parser/hash/CRC puros (testáveis no host)
+src/webui.h                       painel e portal cativo (sem assets externos)
+src/config.h                      padrões e constantes
+tools/build_blocklist.py          gera o blocklist.bin das listas públicas
+tests/host_test.cpp               testes de host
+```
+
+## Licença
+
+Licença a definir antes da primeira release.

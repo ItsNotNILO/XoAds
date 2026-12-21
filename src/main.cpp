@@ -1,0 +1,1084 @@
+// Xô Ads — whole-home DNS ad/tracker sinkhole for ESP32 (from scratch).
+// Design notes vs. a naive forwarder:
+//  * Non-blocking UDP proxy: up to PENDING_SLOTS queries in flight, each with
+//    a remapped upstream ID, secondary-upstream retry and a hard deadline
+//    that answers SERVFAIL instead of leaving clients hanging.
+//  * Full-response LRU cache with TTL ageing + negative caching.
+//  * Blocked answers are synthesized locally (0.0.0.0 / :: / NODATA), and
+//    upstream answers are inspected for CNAME cloaking before delivery.
+//  * DNS-over-TCP on port 53 for truncated/large answers.
+//  * LAN-only service + per-client rate limit (not an open resolver).
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <Update.h>
+#include <esp_task_wdt.h>
+#include "config.h"
+#include "dnsutil.h"
+#include "blocklist.h"
+
+using namespace dnsutil;
+
+// ---------------------------------------------------------------- config ---
+struct Config {
+  String ssid, wifiPass, adminHash;  // adminHash = hex sha256(salt:password), salt in NVS
+  String staticIp, gateway, netmask;
+  String upstream1 = DEFAULT_UPSTREAM1, upstream2 = DEFAULT_UPSTREAM2;
+  bool useDoH = false;
+  String dohUrl = DEFAULT_DOH_URL;
+  bool protection = true;
+  uint32_t pauseUntilMs = 0;         // millis() deadline, 0 = not paused
+  uint8_t blockMode = 0;             // 0 = null IP, 1 = NXDOMAIN
+  bool safeSearch = false;
+  bool queryLog = false;             // privacy: off unless the owner opts in
+  String allowList, blockList, localRecords;  // comma / semicolon separated
+  String blocklistUrl;
+};
+static Config cfg;
+static Preferences prefs;
+static bool setupMode = false;
+static bool recoveryAp = false;
+
+static void loadConfig() {
+  prefs.begin("xoads", true);
+  cfg.ssid = prefs.getString("ssid", "");
+  cfg.wifiPass = prefs.getString("wpass", "");
+  cfg.adminHash = prefs.getString("ahash", "");
+  cfg.staticIp = prefs.getString("sip", "");
+  cfg.gateway = prefs.getString("gw", "");
+  cfg.netmask = prefs.getString("mask", "255.255.255.0");
+  cfg.upstream1 = prefs.getString("up1", DEFAULT_UPSTREAM1);
+  cfg.upstream2 = prefs.getString("up2", DEFAULT_UPSTREAM2);
+  cfg.useDoH = prefs.getBool("doh", false);
+  cfg.dohUrl = prefs.getString("dohurl", DEFAULT_DOH_URL);
+  cfg.protection = prefs.getBool("prot", true);
+  cfg.blockMode = prefs.getUChar("bmode", 0);
+  cfg.safeSearch = prefs.getBool("safes", false);
+  cfg.queryLog = prefs.getBool("qlog", false);
+  cfg.allowList = prefs.getString("allow", "");
+  cfg.blockList = prefs.getString("block", "");
+  cfg.localRecords = prefs.getString("local", "");
+  cfg.blocklistUrl = prefs.getString("blurl", "");
+  prefs.end();
+}
+static void saveConfig() {
+  prefs.begin("xoads", false);
+  prefs.putString("ssid", cfg.ssid);       prefs.putString("wpass", cfg.wifiPass);
+  prefs.putString("ahash", cfg.adminHash); prefs.putString("sip", cfg.staticIp);
+  prefs.putString("gw", cfg.gateway);      prefs.putString("mask", cfg.netmask);
+  prefs.putString("up1", cfg.upstream1);   prefs.putString("up2", cfg.upstream2);
+  prefs.putBool("doh", cfg.useDoH);        prefs.putString("dohurl", cfg.dohUrl);
+  prefs.putBool("prot", cfg.protection);   prefs.putUChar("bmode", cfg.blockMode);
+  prefs.putBool("safes", cfg.safeSearch);  prefs.putBool("qlog", cfg.queryLog);
+  prefs.putString("allow", cfg.allowList); prefs.putString("block", cfg.blockList);
+  prefs.putString("local", cfg.localRecords);
+  prefs.putString("blurl", cfg.blocklistUrl);
+  prefs.end();
+}
+
+// ----------------------------------------------------------------- stats ---
+struct Stats {
+  uint64_t total = 0, blocked = 0, cached = 0, forwarded = 0, servfail = 0, dropped = 0;
+};
+static Stats stats;
+static uint32_t bootMs = 0, lastStatsPersist = 0;
+
+static void persistStats() {
+  prefs.begin("xoads", false);
+  prefs.putBytes("stats", &stats, sizeof(stats));
+  prefs.end();
+  lastStatsPersist = millis();
+}
+static void loadStats() {
+  prefs.begin("xoads", true);
+  if (prefs.getBytesLength("stats") == sizeof(stats))
+    prefs.getBytes("stats", &stats, sizeof(stats));
+  prefs.end();
+}
+
+struct LogEntry { char domain[80]; uint8_t clientLast; bool blocked; uint32_t atSec; };
+static LogEntry queryLogRing[32];
+static uint8_t logHead = 0;
+static void logQuery(const char* domain, IPAddress client, bool blocked) {
+  if (!cfg.queryLog) return;
+  LogEntry& e = queryLogRing[logHead++ % 32];
+  strncpy(e.domain, domain, sizeof(e.domain) - 1); e.domain[sizeof(e.domain) - 1] = 0;
+  e.clientLast = client[3]; e.blocked = blocked; e.atSec = (millis() - bootMs) / 1000;
+}
+
+// ------------------------------------------------------- seed blocklist ----
+// Conservative built-in list so the device blocks the worst offenders even
+// before the first blocklist download. Suffix semantics apply.
+static const char* kSeed[] = {
+  "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+  "google-analytics.com", "googletagmanager.com", "adservice.google.com",
+  "connect.facebook.net", "ads.facebook.com", "an.facebook.com",
+  "ads.twitter.com", "analytics.twitter.com", "ads.linkedin.com",
+  "amazon-adsystem.com", "adsystem.amazon.com", "scorecardresearch.com",
+  "quantserve.com", "outbrain.com", "taboola.com", "criteo.com",
+  "criteo.net", "adnxs.com", "rubiconproject.com", "pubmatic.com",
+  "openx.net", "smartadserver.com", "adform.net", "advertising.com",
+  "moatads.com", "adsrvr.org", "casalemedia.com", "yieldmo.com",
+  "teads.tv", "spotxchange.com", "serving-sys.com", "fls.doubleclick.net",
+  "pagead2.googlesyndication.com", "tpc.googlesyndication.com",
+  "www.googleadservices.com", "partner.googleadservices.com",
+  "app-measurement.com", "firebase-settings.crashlytics.com",
+  "settings.crashlytics.com", "e.crashlytics.com", "sentry.io",
+  "hotjar.com", "fullstory.com", "mixpanel.com", "segment.io",
+  "amplitude.com", "branch.io", "appsflyer.com", "adjust.com",
+  "kochava.com", "onesignal.com", "pushwoosh.com", "clarity.ms",
+  "bat.bing.com", "ads.microsoft.com", "adservice.microsoft.com",
+  "telemetry.microsoft.com", "vortex.data.microsoft.com",
+  "samsungads.com", "smetrics.samsung.com", "ads.samsung.com",
+  "lgsmartad.com", "lgappstv.com", "robonet.lge.com",
+  "miui.com", "xiaomi.com", "tracking.intl.miui.com",
+  "ads.tiktok.com", "analytics.tiktok.com", "log.tiktokv.com",
+  "ads.pinterest.com", "ct.pinterest.com", "ads.reddit.com",
+  "events.reddit.com", "ads.snapchat.com", "tr.snapchat.com",
+};
+
+// ------------------------------------------------------------ list match ---
+static bool listMatch(const String& list, const char* domain) {
+  int start = 0;
+  while (start < (int)list.length()) {
+    int comma = list.indexOf(',', start);
+    if (comma < 0) comma = list.length();
+    String entry = list.substring(start, comma);
+    entry.trim(); entry.toLowerCase();
+    if (entry.length() && suffixMatch(domain, entry.c_str())) return true;
+    start = comma + 1;
+  }
+  return false;
+}
+static bool isBlocked(const char* domain) {
+  if (listMatch(cfg.allowList, domain)) return false;   // allowlist wins
+  if (listMatch(cfg.blockList, domain)) return true;
+  for (const char* s : kSeed) if (suffixMatch(domain, s)) return true;
+  return gBlocklist.containsDomain(domain);
+}
+static bool protectionActive() {
+  return cfg.protection && (cfg.pauseUntilMs == 0 || (int32_t)(millis() - cfg.pauseUntilMs) >= 0);
+}
+
+// ----------------------------------------------------------------- cache ---
+struct CacheEntry {
+  uint64_t key = 0;
+  uint32_t expiryMs = 0, storedMs = 0, lastUseMs = 0;
+  uint16_t len = 0;
+  uint8_t data[CACHE_MAX_PACKET];
+};
+static CacheEntry cache[CACHE_ENTRIES];
+
+static uint64_t cacheKey(const char* qname, uint16_t qtype, uint16_t qclass) {
+  uint64_t h = fnv1a64(qname);
+  return h ^ (uint64_t(qtype) << 32) ^ qclass ^ 0x9E3779B97F4A7C15ULL;
+}
+// Walk answer/authority/additional RRs; optionally age TTLs, return min TTL.
+static uint32_t walkRRs(uint8_t* pkt, size_t len, uint32_t ageSec, bool applyAge) {
+  uint32_t minTtl = 0xFFFFFFFF;
+  size_t pos = 12;
+  uint16_t qd = get16(pkt + 4);
+  for (int i = 0; i < qd; i++) {
+    int n = skipName(pkt, len, pos);
+    if (n < 0 || (size_t)n + 4 > len) return 0;
+    pos = n + 4;
+  }
+  uint16_t total = get16(pkt + 6) + get16(pkt + 8) + get16(pkt + 10);
+  for (int i = 0; i < total; i++) {
+    int n = skipName(pkt, len, pos);
+    if (n < 0 || (size_t)n + 10 > len) break;
+    pos = n;
+    uint16_t type = get16(pkt + pos);
+    uint32_t ttl = get32(pkt + pos + 4);
+    uint16_t rdlen = get16(pkt + pos + 8);
+    if (type != 41) {  // not OPT
+      if (ttl < minTtl) minTtl = ttl;
+      if (applyAge) put32(pkt + pos + 4, ttl > ageSec ? ttl - ageSec : 0);
+    }
+    pos += 10 + rdlen;
+    if (pos > len) break;
+  }
+  return minTtl == 0xFFFFFFFF ? 0 : minTtl;
+}
+static bool cacheGet(uint64_t key, uint16_t clientId, uint8_t* out, size_t& outLen) {
+  uint32_t now = millis();
+  for (auto& e : cache) {
+    if (e.key != key || !e.len) continue;
+    if ((int32_t)(now - e.expiryMs) >= 0) { e.len = 0; e.key = 0; return false; }
+    memcpy(out, e.data, e.len);
+    outLen = e.len;
+    put16(out, clientId);
+    walkRRs(out, outLen, (now - e.storedMs) / 1000, true);
+    e.lastUseMs = now;
+    return true;
+  }
+  return false;
+}
+static void cachePut(uint64_t key, const uint8_t* pkt, size_t len) {
+  if (len > CACHE_MAX_PACKET || len < 12) return;
+  uint8_t tmp[CACHE_MAX_PACKET];
+  memcpy(tmp, pkt, len);
+  uint16_t rcode = get16(tmp + 2) & 0xF;
+  uint32_t ttl = walkRRs(tmp, len, 0, false);
+  if (ttl == 0) ttl = (rcode == 3 || get16(tmp + 6) == 0) ? 60 : 0;  // negative cache
+  if (ttl == 0) return;
+  if (ttl > 86400) ttl = 86400;
+  CacheEntry* victim = &cache[0];
+  for (auto& e : cache) {
+    if (e.key == key || !e.len) { victim = &e; break; }
+    if (e.lastUseMs < victim->lastUseMs) victim = &e;
+  }
+  victim->key = key;
+  victim->len = len;
+  victim->storedMs = victim->lastUseMs = millis();
+  victim->expiryMs = victim->storedMs + ttl * 1000UL;
+  memcpy(victim->data, pkt, len);
+  put16(victim->data, 0);
+}
+
+// --------------------------------------------------------- DNS synthesis ---
+// Build a response from the query: header + question + optional one answer.
+static size_t buildResponse(const uint8_t* q, size_t qlen, uint8_t* out, size_t outSize,
+                            uint16_t rcode, const uint8_t* rdata, uint16_t rdlen,
+                            uint16_t answerType, uint32_t ttl) {
+  int qend = skipName(q, qlen, 12);
+  if (qend < 0 || (size_t)qend + 4 > qlen) return 0;
+  size_t questionLen = (qend + 4) - 12;
+  size_t need = 12 + questionLen + (rdata ? 12 + rdlen : 0);
+  if (need > outSize) return 0;
+  memcpy(out, q, 12 + questionLen);
+  uint16_t flags = 0x8180 | (get16(q + 2) & 0x0100) | rcode;  // QR, RA, keep RD
+  put16(out + 2, flags);
+  put16(out + 4, 1);
+  put16(out + 6, rdata ? 1 : 0);
+  put16(out + 8, 0);
+  put16(out + 10, 0);
+  size_t pos = 12 + questionLen;
+  if (rdata) {
+    put16(out + pos, 0xC00C);            // name pointer to question
+    put16(out + pos + 2, answerType);
+    put16(out + pos + 4, 1);             // IN
+    put32(out + pos + 6, ttl);
+    put16(out + pos + 10, rdlen);
+    memcpy(out + pos + 12, rdata, rdlen);
+    pos += 12 + rdlen;
+  }
+  return pos;
+}
+static size_t blockedResponse(const uint8_t* q, size_t qlen, uint16_t qtype,
+                              uint8_t* out, size_t outSize) {
+  if (cfg.blockMode == 1)
+    return buildResponse(q, qlen, out, outSize, 3, nullptr, 0, 0, 0);  // NXDOMAIN
+  if (qtype == 1) { static const uint8_t z[4] = {0, 0, 0, 0};
+    return buildResponse(q, qlen, out, outSize, 0, z, 4, 1, BLOCK_TTL); }
+  if (qtype == 28) { static const uint8_t z[16] = {0};
+    return buildResponse(q, qlen, out, outSize, 0, z, 16, 28, BLOCK_TTL); }
+  return buildResponse(q, qlen, out, outSize, 0, nullptr, 0, 0, 0);    // NODATA
+}
+// SafeSearch / YouTube Restricted via CNAME, like Pi-hole's regex rewrites.
+static const char* safeSearchTarget(const char* qname) {
+  if (suffixMatch(qname, "google.com") || suffixMatch(qname, "google.com.br"))
+    return "forcesafesearch.google.com";
+  if (suffixMatch(qname, "bing.com")) return "strict.bing.com";
+  if (suffixMatch(qname, "youtube.com") || suffixMatch(qname, "youtube-nocookie.com"))
+    return "restrict.youtube.com";
+  return nullptr;
+}
+// Local records: "nas.lan=192.168.1.10;*.lab.lan=192.168.1.20"
+static bool localRecordIp(const char* qname, IPAddress& ip) {
+  int start = 0;
+  while (start < (int)cfg.localRecords.length()) {
+    int semi = cfg.localRecords.indexOf(';', start);
+    if (semi < 0) semi = cfg.localRecords.length();
+    String item = cfg.localRecords.substring(start, semi);
+    int eq = item.indexOf('=');
+    if (eq > 0) {
+      String name = item.substring(0, eq); name.trim(); name.toLowerCase();
+      String addr = item.substring(eq + 1); addr.trim();
+      bool match = name.startsWith("*.")
+          ? suffixMatch(qname, name.c_str() + 2) && strcmp(qname, name.c_str() + 2) != 0
+          : name.equals(qname);
+      if (match && ip.fromString(addr)) return true;
+    }
+    start = semi + 1;
+  }
+  return false;
+}
+// CNAME cloaking: tracker hides behind first-party CNAME. Inspect answers.
+static bool answerCloaksTracker(uint8_t* pkt, size_t len) {
+  size_t pos = 12;
+  uint16_t qd = get16(pkt + 4), an = get16(pkt + 6);
+  for (int i = 0; i < qd; i++) {
+    int n = skipName(pkt, len, pos);
+    if (n < 0 || (size_t)n + 4 > len) return false;
+    pos = n + 4;
+  }
+  for (int i = 0; i < an; i++) {
+    int n = skipName(pkt, len, pos);
+    if (n < 0 || (size_t)n + 10 > len) return false;
+    pos = n;
+    uint16_t type = get16(pkt + pos), rdlen = get16(pkt + pos + 8);
+    if (type == 5 && pos + 10 + rdlen <= len) {  // CNAME
+      char target[256];
+      if (parseName(pkt, len, pos + 10, target, sizeof(target)) > 0 &&
+          !listMatch(cfg.allowList, target) &&
+          (listMatch(cfg.blockList, target) || gBlocklist.containsDomain(target)))
+        return true;
+    }
+    pos += 10 + rdlen;
+    if (pos > len) return false;
+  }
+  return false;
+}
+
+// ------------------------------------------------------------- DNS proxy ---
+static WiFiUDP dnsUdp, upstreamUdp;
+static WiFiServer dnsTcp(53);
+
+struct Pending {
+  bool active = false;
+  IPAddress client; uint16_t clientPort = 0, clientId = 0, upstreamId = 0;
+  uint32_t sentMs = 0; uint8_t tries = 0;
+  uint16_t qlen = 0; uint8_t query[PENDING_MAX_PACKET];
+  char qname[128]; uint16_t qtype = 0, qclass = 1;
+};
+static Pending pending[PENDING_SLOTS];
+
+static bool isLanIp(IPAddress ip) {
+  return ip[0] == 10 || ip[0] == 127 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
+         (ip[0] == 192 && ip[1] == 168) || (ip[0] == 169 && ip[1] == 254);
+}
+// Per-client rate limit (open-resolver / amplification hygiene).
+struct RateSlot { uint32_t ip = 0, windowMs = 0; uint16_t count = 0; };
+static RateSlot rateSlots[32];
+static bool rateOk(IPAddress ip) {
+  uint32_t key = (uint32_t)ip, now = millis();
+  RateSlot* slot = nullptr;
+  for (auto& s : rateSlots) if (s.ip == key) { slot = &s; break; }
+  if (!slot) {
+    slot = &rateSlots[0];
+    for (auto& s : rateSlots) if (now - s.windowMs > 1000) { slot = &s; break; }
+    slot->ip = key; slot->windowMs = now; slot->count = 0;
+  }
+  if (now - slot->windowMs >= 1000) { slot->windowMs = now; slot->count = 0; }
+  return ++slot->count <= RATE_LIMIT_QPS;
+}
+
+static void sendUdp(IPAddress ip, uint16_t port, const uint8_t* pkt, size_t len) {
+  dnsUdp.beginPacket(ip, port);
+  dnsUdp.write(pkt, len);
+  dnsUdp.endPacket();
+}
+static bool forwardUdp(Pending& p, const String& upstream) {
+  IPAddress ip;
+  if (!ip.fromString(upstream)) return false;
+  uint8_t buf[MAX_PACKET];
+  memcpy(buf, p.query, p.qlen);
+  put16(buf, p.upstreamId);
+  upstreamUdp.beginPacket(ip, 53);
+  upstreamUdp.write(buf, p.qlen);
+  return upstreamUdp.endPacket() == 1;
+}
+
+// DoH upstream (optional, synchronous): RFC 8484 POST. Blocks the loop for
+// the TLS round-trip, so UDP remains the default for latency; enable DoH
+// only if upstream privacy matters more than response time.
+static size_t forwardDoH(const uint8_t* q, size_t qlen, uint8_t* out, size_t outSize) {
+  WiFiClientSecure client;
+  client.setInsecure();  // TODO(owner): pin CA bundle for production use
+  client.setTimeout(3);
+  HTTPClient http;
+  if (!http.begin(client, cfg.dohUrl)) return 0;
+  http.addHeader("Content-Type", "application/dns-message");
+  http.addHeader("Accept", "application/dns-message");
+  http.setTimeout(3000);
+  int code = http.POST((uint8_t*)q, qlen);
+  size_t n = 0;
+  if (code == 200) {
+    int len = http.getSize();
+    if (len > 0 && (size_t)len <= outSize)
+      n = http.getStreamPtr()->readBytes(out, len);
+  }
+  http.end();
+  return n;
+}
+
+// Returns response length if answered locally, 0 if forwarded async,
+// -1 if dropped. `tcp` forces synchronous handling.
+static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clientPort,
+                       uint8_t* out, size_t outSize, bool tcp) {
+  if (qlen < 12 || (get16(q + 2) & 0x8000) || get16(q + 4) != 1) return -1;
+  char qname[256];
+  int qend = parseName(q, qlen, 12, qname, sizeof(qname));
+  if (qend < 0 || (size_t)qend + 4 > qlen) return -1;
+  uint16_t qtype = get16(q + qend), qclass = get16(q + qend + 2);
+  uint16_t clientId = get16(q);
+  stats.total++;
+
+  IPAddress localIp;
+  if (qtype == 1 && localRecordIp(qname, localIp)) {
+    uint8_t rdata[4] = {localIp[0], localIp[1], localIp[2], localIp[3]};
+    logQuery(qname, client, false);
+    return buildResponse(q, qlen, out, outSize, 0, rdata, 4, 1, 60);
+  }
+  if (protectionActive() && isBlocked(qname)) {
+    stats.blocked++;
+    logQuery(qname, client, true);
+    return blockedResponse(q, qlen, qtype, out, outSize);
+  }
+  if (cfg.safeSearch && (qtype == 1 || qtype == 28)) {
+    if (const char* target = safeSearchTarget(qname)) {
+      uint8_t rdata[128];
+      size_t rl = encodeName(target, rdata, sizeof(rdata));
+      if (rl) return buildResponse(q, qlen, out, outSize, 0, rdata, rl, 5, 300);
+    }
+  }
+  uint64_t key = cacheKey(qname, qtype, qclass);
+  size_t cachedLen = 0;
+  if (cacheGet(key, clientId, out, cachedLen)) {
+    stats.cached++;
+    logQuery(qname, client, false);
+    return (int)cachedLen;
+  }
+  logQuery(qname, client, false);
+  stats.forwarded++;
+
+  if (cfg.useDoH) {
+    size_t n = forwardDoH(q, qlen, out, outSize);
+    if (n >= 12) {
+      if (protectionActive() && answerCloaksTracker(out, n)) {
+        stats.blocked++;
+        return blockedResponse(q, qlen, qtype, out, outSize);
+      }
+      put16(out, clientId);
+      cachePut(key, out, n);
+      return (int)n;
+    }
+    stats.servfail++;
+    return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
+  }
+  if (tcp) {  // synchronous TCP-to-TCP forwarding to primary upstream
+    IPAddress up;
+    if (!up.fromString(cfg.upstream1)) return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
+    WiFiClient c;
+    c.setTimeout(2);
+    if (!c.connect(up, 53)) { stats.servfail++; return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
+    uint8_t lenBuf[2] = {(uint8_t)(qlen >> 8), (uint8_t)qlen};
+    c.write(lenBuf, 2); c.write(q, qlen);
+    uint32_t deadline = millis() + 2000;
+    while (c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(2);
+    if (c.available() < 2) { c.stop(); stats.servfail++; return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
+    size_t rlen = (c.read() << 8) | c.read();
+    if (rlen > outSize) { c.stop(); return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
+    size_t got = c.readBytes(out, rlen);
+    c.stop();
+    if (got == rlen && got >= 12) {
+      if (protectionActive() && answerCloaksTracker(out, got)) {
+        stats.blocked++;
+        return blockedResponse(q, qlen, qtype, out, outSize);
+      }
+      cachePut(key, out, got);
+      return (int)got;
+    }
+    stats.servfail++;
+    return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
+  }
+  if (qlen > PENDING_MAX_PACKET) { stats.servfail++; return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0); }
+  for (auto& p : pending) {
+    if (p.active) continue;
+    p.active = true;
+    p.client = client; p.clientPort = clientPort; p.clientId = clientId;
+    p.upstreamId = (uint16_t)esp_random();
+    p.sentMs = millis(); p.tries = 1;
+    p.qlen = qlen;
+    memcpy(p.query, q, p.qlen);
+    strncpy(p.qname, qname, sizeof(p.qname) - 1); p.qname[sizeof(p.qname) - 1] = 0;
+    p.qtype = qtype; p.qclass = qclass;
+    if (!forwardUdp(p, cfg.upstream1)) forwardUdp(p, cfg.upstream2);
+    return 0;
+  }
+  stats.dropped++;  // all slots busy: client will retry; better than queueing stale
+  return -1;
+}
+
+static void pollUpstream() {
+  int len = upstreamUdp.parsePacket();
+  if (len < 12) return;
+  IPAddress src = upstreamUdp.remoteIP();
+  IPAddress up1, up2;
+  up1.fromString(cfg.upstream1); up2.fromString(cfg.upstream2);
+  if (src != up1 && src != up2) return;  // spoofing guard
+  static uint8_t buf[MAX_PACKET];
+  len = upstreamUdp.read(buf, min(len, (int)sizeof(buf)));
+  if (len < 12) return;
+  uint16_t id = get16(buf);
+  for (auto& p : pending) {
+    if (!p.active || p.upstreamId != id) continue;
+    p.active = false;
+    if (protectionActive() && answerCloaksTracker(buf, len)) {
+      stats.blocked++;
+      uint8_t out[600];
+      size_t n = blockedResponse(p.query, p.qlen, p.qtype, out, sizeof(out));
+      if (n) sendUdp(p.client, p.clientPort, out, n);
+      return;
+    }
+    cachePut(cacheKey(p.qname, p.qtype, p.qclass), buf, len);
+    put16(buf, p.clientId);
+    sendUdp(p.client, p.clientPort, buf, len);
+    return;
+  }
+}
+static void pollPendingTimeouts() {
+  uint32_t now = millis();
+  for (auto& p : pending) {
+    if (!p.active) continue;
+    uint32_t age = now - p.sentMs;
+    if (p.tries == 1 && age >= UPSTREAM_RETRY_MS) {
+      p.tries = 2;
+      forwardUdp(p, cfg.upstream2);
+    } else if (age >= UPSTREAM_DEADLINE_MS) {
+      p.active = false;
+      stats.servfail++;
+      uint8_t out[600];
+      size_t n = buildResponse(p.query, p.qlen, out, sizeof(out), 2, nullptr, 0, 0, 0);
+      if (n) sendUdp(p.client, p.clientPort, out, n);
+    }
+  }
+}
+static void pollDnsUdp() {
+  int len = dnsUdp.parsePacket();
+  if (len < 12) return;
+  IPAddress client = dnsUdp.remoteIP();
+  uint16_t port = dnsUdp.remotePort();
+  static uint8_t q[MAX_PACKET], out[MAX_PACKET];
+  len = dnsUdp.read(q, min(len, (int)sizeof(q)));
+  if (len < 12) return;
+  if (!isLanIp(client) || !rateOk(client)) { stats.dropped++; return; }
+  int n = handleQuery(q, len, client, port, out, sizeof(out), false);
+  if (n > 0) sendUdp(client, port, out, n);
+}
+static void pollDnsTcp() {
+  WiFiClient c = dnsTcp.accept();
+  if (!c) return;
+  c.setTimeout(1);
+  uint32_t deadline = millis() + 1000;
+  while (c.connected() && c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(2);
+  if (c.available() >= 2 && isLanIp(c.remoteIP())) {
+    size_t qlen = (c.read() << 8) | c.read();
+    static uint8_t q[MAX_PACKET], out[MAX_PACKET];
+    if (qlen >= 12 && qlen <= sizeof(q) && c.readBytes(q, qlen) == qlen) {
+      int n = handleQuery(q, qlen, c.remoteIP(), c.remotePort(), out, sizeof(out), true);
+      if (n > 0) {
+        uint8_t lb[2] = {(uint8_t)(n >> 8), (uint8_t)n};
+        c.write(lb, 2); c.write(out, n);
+      }
+    }
+  }
+  c.stop();
+}
+
+// ---------------------------------------------------------------- web UI ---
+#include "webui.h"
+static WebServer server(80);
+static DNSServer captiveDns;
+static String sessionToken;
+static File listUploadFile;
+static bool listUploadOk = false;
+static bool listUploadTooBig = false;
+static size_t listUploadBytes = 0;
+static uint32_t loginWindowMs = 0;
+static uint8_t loginFails = 0;
+
+static String sha256Hex(const String& s) {
+  uint8_t digest[32];
+  dnsutil::sha256((const uint8_t*)s.c_str(), s.length(), digest);
+  String out;
+  for (int i = 0; i < 32; i++) { char b[3]; snprintf(b, 3, "%02x", digest[i]); out += b; }
+  return out;
+}
+static String salt() {
+  prefs.begin("xoads", false);
+  String s = prefs.getString("salt", "");
+  if (s.length() < 8) {
+    s = String(esp_random(), HEX) + String(esp_random(), HEX);
+    prefs.putString("salt", s);
+  }
+  prefs.end();
+  return s;
+}
+static bool checkPassword(const String& pw) {
+  if (!cfg.adminHash.length()) return setupMode;
+  String h = sha256Hex(salt() + ":" + pw);
+  if (h.length() != cfg.adminHash.length()) return false;
+  uint8_t diff = 0;  // constant-time compare
+  for (size_t i = 0; i < h.length(); i++) diff |= h[i] ^ cfg.adminHash[i];
+  return diff == 0;
+}
+static bool authed() {
+  if (setupMode) return true;
+  String cookie = server.header("Cookie");
+  return sessionToken.length() && cookie.indexOf("session=" + sessionToken) >= 0;
+}
+static bool requireAuth() {
+  if (authed()) return true;
+  server.send(401, "application/json", "{\"error\":\"unauthorized\"}");
+  return false;
+}
+static bool requireCsrf() {  // custom header => cross-site forms can't forge it
+  if (server.header("X-Requested-With") == "fetch") return true;
+  server.send(403, "application/json", "{\"error\":\"csrf\"}");
+  return false;
+}
+// Minimal JSON field extraction for our own flat payloads.
+static String jsonStr(const String& body, const char* key) {
+  String pat = String("\"") + key + "\":\"";
+  int i = body.indexOf(pat);
+  if (i < 0) return "";
+  i += pat.length();
+  String out;
+  for (; i < (int)body.length(); i++) {
+    char c = body[i];
+    if (c == '\\' && i + 1 < (int)body.length()) {
+      char n = body[++i];
+      out += (n == 'n' ? '\n' : n == 't' ? '\t' : n);
+    } else if (c == '"') break;
+    else out += c;
+  }
+  return out;
+}
+static long jsonNum(const String& body, const char* key, long dflt) {
+  String pat = String("\"") + key + "\":";
+  int i = body.indexOf(pat);
+  return i < 0 ? dflt : body.substring(i + pat.length()).toInt();
+}
+static bool jsonBool(const String& body, const char* key, bool dflt) {
+  String pat = String("\"") + key + "\":";
+  int i = body.indexOf(pat);
+  if (i < 0) return dflt;
+  return body.substring(i + pat.length()).startsWith("true");
+}
+static String jsonEsc(const String& s) {
+  String out;
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') { out += '\\'; out += c; }
+    else if (c == '\n') out += "\\n";
+    else if ((uint8_t)c >= 0x20) out += c;
+  }
+  return out;
+}
+static void sendJson(const String& body) { server.send(200, "application/json", body); }
+
+// ------------------------------------------------------- blocklist fetch ---
+static bool downloadBlocklist(String& message) {
+  if (!cfg.blocklistUrl.length()) { message = "URL da blocklist não configurada."; return false; }
+  HTTPClient http;
+  WiFiClientSecure secure;
+  WiFiClient plain;
+  bool https = cfg.blocklistUrl.startsWith("https://");
+  if (https) secure.setInsecure();  // integrity comes from CRC + sorted check
+  bool ok = https ? http.begin(secure, cfg.blocklistUrl) : http.begin(plain, cfg.blocklistUrl);
+  if (!ok) { message = "URL inválida."; return false; }
+  http.setTimeout(15000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  int code = http.GET();
+  if (code != 200) { message = "HTTP " + String(code); http.end(); return false; }
+  int total = http.getSize();
+  if (total <= 16 || total > (int)(16 + BLOCKLIST_MAX_DOMAINS * 8)) {
+    message = "Tamanho inesperado."; http.end(); return false;
+  }
+  File f = LittleFS.open("/block_tmp.bin", "w");
+  if (!f) { message = "Sem espaço na flash."; http.end(); return false; }
+  WiFiClient* stream = http.getStreamPtr();
+  uint8_t buf[1024];
+  int remaining = total;
+  uint32_t deadline = millis() + 60000;
+  while (remaining > 0 && (int32_t)(millis() - deadline) < 0) {
+    esp_task_wdt_reset();
+    int avail = stream->available();
+    if (!avail) { delay(5); continue; }
+    int n = stream->readBytes(buf, min(avail, min((int)sizeof(buf), remaining)));
+    if (n <= 0) break;
+    f.write(buf, n);
+    remaining -= n;
+  }
+  f.close();
+  http.end();
+  if (remaining != 0) { LittleFS.remove("/block_tmp.bin"); message = "Download incompleto."; return false; }
+  if (!gBlocklist.activateFile("/block_tmp.bin")) {
+    message = "Arquivo inválido (CRC/formato); lista anterior mantida.";
+    return false;
+  }
+  message = "Blocklist atualizada: " + String(gBlocklist.count()) + " domínios.";
+  return true;
+}
+
+static void factoryReset() {
+  prefs.begin("xoads", false);
+  prefs.clear();
+  prefs.end();
+  LittleFS.remove("/block_a.bin");
+  LittleFS.remove("/block_b.bin");
+  delay(300);
+  ESP.restart();
+}
+
+static void setupWeb() {
+  const char* hdrs[] = {"Cookie", "X-Requested-With"};
+  server.collectHeaders(hdrs, 2);
+  server.on("/", HTTP_GET, []() {
+    if (setupMode) {
+      String html = FPSTR(kSetupHtml);
+      String nets;
+      int n = WiFi.scanNetworks();
+      for (int i = 0; i < n && i < 20; i++)
+        nets += "<option value=\"" + jsonEsc(WiFi.SSID(i)) + "\">";
+      html.replace("%NETS%", nets);
+      server.send(200, "text/html", html);
+    } else {
+      server.send_P(200, "text/html", kIndexHtml);
+    }
+  });
+  server.on("/setup", HTTP_POST, []() {
+    if (!setupMode) { server.send(403, "text/plain", "já configurado"); return; }
+    cfg.ssid = server.arg("ssid");
+    cfg.wifiPass = server.arg("wpass");
+    cfg.adminHash = sha256Hex(salt() + ":" + server.arg("apass"));
+    cfg.staticIp = server.arg("sip");
+    cfg.gateway = server.arg("gw");
+    saveConfig();
+    server.send(200, "text/html",
+                "<meta charset=utf-8><p>Salvo. Reiniciando… aponte o DNS do roteador "
+                "para o IP deste aparelho e acesse http://xoads.local</p>");
+    delay(800);
+    ESP.restart();
+  });
+  // Captive-portal probes (Android/Windows/iOS).
+  for (const char* p : {"/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"})
+    server.on(p, HTTP_GET, []() {
+      server.sendHeader("Location", "http://192.168.4.1/");
+      server.send(302, "text/plain", "");
+    });
+  server.on("/healthz", HTTP_GET, []() {
+    server.send(200, "text/plain",
+                "ok uptime=" + String((millis() - bootMs) / 1000) +
+                " blocked=" + String((unsigned long)stats.blocked) + "\n");
+  });
+  server.on("/api/login", HTTP_POST, []() {
+    if (!requireCsrf()) return;
+    uint32_t now = millis();
+    if (now - loginWindowMs > 60000) { loginWindowMs = now; loginFails = 0; }
+    if (loginFails >= 5) { server.send(429, "application/json", "{\"error\":\"rate\"}"); return; }
+    if (!checkPassword(jsonStr(server.arg("plain"), "password"))) {
+      loginFails++;
+      server.send(401, "application/json", "{\"error\":\"bad password\"}");
+      return;
+    }
+    sessionToken = sha256Hex(String(esp_random()) + String(millis())).substring(0, 32);
+    server.sendHeader("Set-Cookie", "session=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
+    sendJson("{\"ok\":true}");
+  });
+  server.on("/api/status", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    String j = "{\"version\":\"" FW_VERSION "\"";
+    j += ",\"protection\":" + String(protectionActive() ? "true" : "false");
+    j += ",\"total\":" + String((unsigned long)stats.total);
+    j += ",\"blocked\":" + String((unsigned long)stats.blocked);
+    j += ",\"cached\":" + String((unsigned long)stats.cached);
+    j += ",\"servfail\":" + String((unsigned long)stats.servfail);
+    j += ",\"listCount\":" + String(gBlocklist.count());
+    j += ",\"uptimeSec\":" + String((millis() - bootMs) / 1000);
+    j += ",\"freeHeap\":" + String(ESP.getFreeHeap());
+    j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
+    j += ",\"up1\":\"" + jsonEsc(cfg.upstream1) + "\",\"up2\":\"" + jsonEsc(cfg.upstream2) + "\"";
+    j += ",\"doh\":" + String(cfg.useDoH ? "true" : "false");
+    j += ",\"dohurl\":\"" + jsonEsc(cfg.dohUrl) + "\"";
+    j += ",\"bmode\":" + String(cfg.blockMode);
+    j += ",\"safes\":" + String(cfg.safeSearch ? "true" : "false");
+    j += ",\"qlog\":" + String(cfg.queryLog ? "true" : "false");
+    j += ",\"allow\":\"" + jsonEsc(cfg.allowList) + "\"";
+    j += ",\"block\":\"" + jsonEsc(cfg.blockList) + "\"";
+    j += ",\"local\":\"" + jsonEsc(cfg.localRecords) + "\"";
+    j += ",\"blurl\":\"" + jsonEsc(cfg.blocklistUrl) + "\"";
+    j += ",\"log\":[";
+    bool first = true;
+    for (int i = 0; i < 32; i++) {
+      const LogEntry& e = queryLogRing[(logHead + 31 - i) % 32];
+      if (!e.domain[0]) continue;
+      if (!first) j += ",";
+      first = false;
+      j += "{\"d\":\"" + jsonEsc(e.domain) + "\",\"b\":" + String(e.blocked ? "true" : "false") +
+           ",\"c\":" + String(e.clientLast) + "}";
+      if (j.length() > 6000) break;
+    }
+    j += "]}";
+    sendJson(j);
+  });
+  server.on("/api/config", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    String b = server.arg("plain");
+    cfg.upstream1 = jsonStr(b, "up1"); cfg.upstream2 = jsonStr(b, "up2");
+    cfg.useDoH = jsonBool(b, "doh", cfg.useDoH);
+    cfg.dohUrl = jsonStr(b, "dohurl");
+    cfg.blockMode = (uint8_t)jsonNum(b, "bmode", cfg.blockMode);
+    cfg.safeSearch = jsonBool(b, "safes", cfg.safeSearch);
+    cfg.queryLog = jsonBool(b, "qlog", cfg.queryLog);
+    cfg.allowList = jsonStr(b, "allow"); cfg.blockList = jsonStr(b, "block");
+    cfg.localRecords = jsonStr(b, "local"); cfg.blocklistUrl = jsonStr(b, "blurl");
+    saveConfig();
+    sendJson("{\"ok\":true,\"message\":\"Configuração salva.\"}");
+  });
+  server.on("/api/pause", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    long minutes = jsonNum(server.arg("plain"), "minutes", 5);
+    cfg.pauseUntilMs = millis() + minutes * 60000UL;
+    sendJson("{\"ok\":true,\"message\":\"Pausado por " + String(minutes) + " min.\"}");
+  });
+  server.on("/api/resume", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    cfg.pauseUntilMs = 0; cfg.protection = true; saveConfig();
+    sendJson("{\"ok\":true,\"message\":\"Proteção ativa.\"}");
+  });
+  server.on("/api/update-list", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    String msg;
+    bool ok = downloadBlocklist(msg);
+    sendJson(String("{\"ok\":") + (ok ? "true" : "false") + ",\"message\":\"" + jsonEsc(msg) + "\"}");
+  });
+  // Direct blocklist upload from the owner's PC — the no-hosting path:
+  // pick blocklist.bin in the panel and it is validated (magic/CRC/sorted)
+  // and activated A/B exactly like a downloaded list.
+  server.on("/api/upload-list", HTTP_POST,
+    []() {
+      if (!authed()) { server.send(401, "application/json", "{\"error\":\"unauthorized\"}"); return; }
+      if (listUploadTooBig) {
+        sendJson("{\"ok\":false,\"message\":\"Arquivo grande demais; lista anterior mantida.\"}");
+        return;
+      }
+      if (!listUploadOk || !gBlocklist.activateFile("/block_tmp.bin")) {
+        LittleFS.remove("/block_tmp.bin");
+        sendJson("{\"ok\":false,\"message\":\"Arquivo inválido (CRC/formato); lista anterior mantida.\"}");
+        return;
+      }
+      sendJson(String("{\"ok\":true,\"message\":\"Blocklist instalada: ") +
+               String(gBlocklist.count()) + " domínios.\"}");
+    },
+    []() {
+      if (!authed() || server.header("X-Requested-With") != "fetch") return;
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        esp_task_wdt_reset();
+        listUploadOk = false;
+        listUploadTooBig = false;
+        listUploadBytes = 0;
+        LittleFS.remove("/block_tmp.bin");
+        listUploadFile = LittleFS.open("/block_tmp.bin", "w");
+        listUploadOk = (bool)listUploadFile;
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        esp_task_wdt_reset();
+        listUploadBytes += up.currentSize;
+        if (listUploadBytes > 16 + (size_t)BLOCKLIST_MAX_DOMAINS * 8) {
+          listUploadTooBig = true;
+          listUploadOk = false;
+        } else if (listUploadFile) {
+          if (listUploadFile.write(up.buf, up.currentSize) != up.currentSize)
+            listUploadOk = false;
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (listUploadFile) listUploadFile.close();
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        if (listUploadFile) listUploadFile.close();
+        LittleFS.remove("/block_tmp.bin");
+        listUploadOk = false;
+      }
+    });
+  server.on("/api/reboot", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    sendJson("{\"ok\":true,\"message\":\"Reiniciando…\"}");
+    persistStats(); delay(300); ESP.restart();
+  });
+  server.on("/api/factory-reset", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    sendJson("{\"ok\":true,\"message\":\"Resetando…\"}");
+    delay(300); factoryReset();
+  });
+  server.on("/api/ota", HTTP_POST,
+    []() {
+      if (!authed()) { server.send(401, "text/plain", "unauthorized"); return; }
+      bool ok = !Update.hasError();
+      server.send(ok ? 200 : 500, "text/plain", ok ? "OK" : "FAIL");
+      if (ok) { persistStats(); delay(300); ESP.restart(); }
+    },
+    []() {
+      if (!authed()) return;
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        esp_task_wdt_reset();
+        Update.begin(UPDATE_SIZE_UNKNOWN);
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        esp_task_wdt_reset();
+        Update.write(up.buf, up.currentSize);
+      } else if (up.status == UPLOAD_FILE_END) {
+        Update.end(true);
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+      }
+    });
+  server.on("/metrics", HTTP_GET, []() {  // Prometheus, auth required
+    if (!requireAuth()) return;
+    String m;
+    m += "xoads_queries_total " + String((unsigned long)stats.total) + "\n";
+    m += "xoads_blocked_total " + String((unsigned long)stats.blocked) + "\n";
+    m += "xoads_cached_total " + String((unsigned long)stats.cached) + "\n";
+    m += "xoads_servfail_total " + String((unsigned long)stats.servfail) + "\n";
+    m += "xoads_list_domains " + String(gBlocklist.count()) + "\n";
+    m += "xoads_free_heap_bytes " + String(ESP.getFreeHeap()) + "\n";
+    server.send(200, "text/plain", m);
+  });
+  server.onNotFound([]() {
+    if (setupMode) {
+      server.sendHeader("Location", "http://192.168.4.1/");
+      server.send(302, "text/plain", "");
+    } else server.send(404, "text/plain", "not found");
+  });
+  server.begin();
+}
+
+// ------------------------------------------------------------ boot / loop --
+static void startSetupAp() {
+  setupMode = true;
+  WiFi.mode(WIFI_AP_STA);  // STA side lets the portal scan networks
+  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASS);
+  captiveDns.setErrorReplyCode(DNSReplyCode::NoError);
+  captiveDns.start(53, "*", WiFi.softAPIP());
+  Serial.printf("Setup AP '%s' (senha '%s') -> http://192.168.4.1\n",
+                SETUP_AP_SSID, SETUP_AP_PASS);
+}
+static bool connectWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(DEVICE_HOSTNAME);
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);  // modem sleep adds DNS latency spikes; ~0.5 W either way
+  IPAddress ip, gw, mask;
+  if (cfg.staticIp.length() && ip.fromString(cfg.staticIp) &&
+      gw.fromString(cfg.gateway) && mask.fromString(cfg.netmask))
+    WiFi.config(ip, gw, mask, gw);
+  WiFi.begin(cfg.ssid.c_str(), cfg.wifiPass.c_str());
+  uint32_t deadline = millis() + 30000;
+  while (WiFi.status() != WL_CONNECTED && (int32_t)(millis() - deadline) < 0) {
+    esp_task_wdt_reset();
+    delay(200);
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+void setup() {
+  Serial.begin(115200);
+  bootMs = millis();
+  pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_STATUS_LED, OUTPUT);
+  esp_task_wdt_config_t wdt = {.timeout_ms = 30000, .idle_core_mask = 0,
+                               .trigger_panic = true};
+  esp_task_wdt_init(&wdt);
+  esp_task_wdt_add(nullptr);
+
+  loadConfig();
+  loadStats();
+  gBlocklist.begin();
+  Serial.printf("Xô Ads v%s — blocklist: %lu domínios\n", FW_VERSION,
+                (unsigned long)gBlocklist.count());
+
+  if (!cfg.ssid.length() || !connectWifi()) {
+    startSetupAp();
+  } else {
+    Serial.printf("Wi-Fi OK, IP %s — aponte o DNS do roteador para cá\n",
+                  WiFi.localIP().toString().c_str());
+    configTime(-3 * 3600, 0, "pool.ntp.org", "time.google.com");
+    dnsUdp.begin(DNS_PORT);
+    upstreamUdp.begin(0);
+    dnsTcp.begin();
+    dnsTcp.setNoDelay(true);
+    if (MDNS.begin(DEVICE_HOSTNAME)) {
+      MDNS.addService("http", "tcp", 80);
+      MDNS.addService("domain", "udp", 53);
+    }
+  }
+  setupWeb();
+  lastStatsPersist = millis();
+}
+
+static uint32_t lastWifiCheck = 0, wifiDownSince = 0, lastListCheck = 0;
+static uint32_t buttonDownSince = 0, lastLedToggle = 0;
+static bool ledOn = false;
+
+void loop() {
+  esp_task_wdt_reset();
+  server.handleClient();
+  if (setupMode) {
+    captiveDns.processNextRequest();
+  } else {
+    pollDnsUdp();
+    pollUpstream();
+    pollPendingTimeouts();
+    pollDnsTcp();
+  }
+
+  uint32_t now = millis();
+  // LED: slow blink in setup, brief blink each second when healthy.
+  uint32_t period = setupMode ? 600 : 1000;
+  if (now - lastLedToggle >= period) {
+    lastLedToggle = now;
+    ledOn = setupMode ? !ledOn : true;
+    digitalWrite(PIN_STATUS_LED, (ledOn != (LED_ACTIVE_LOW != 0)) ? HIGH : LOW);
+    if (!setupMode) { delay(30); digitalWrite(PIN_STATUS_LED, LED_ACTIVE_LOW ? HIGH : LOW); }
+  }
+  // BOOT held 5 s = factory reset.
+  if (digitalRead(PIN_BOOT_BUTTON) == LOW) {
+    if (!buttonDownSince) buttonDownSince = now;
+    else if (now - buttonDownSince > 5000) factoryReset();
+  } else buttonDownSince = 0;
+
+  if (!setupMode && now - lastWifiCheck > 10000) {
+    lastWifiCheck = now;
+    if (WiFi.status() != WL_CONNECTED) {
+      if (!wifiDownSince) wifiDownSince = now;
+      // After 60 s offline, open the recovery AP so the owner can fix
+      // Wi-Fi settings without a factory reset; DNS keeps trying STA.
+      if (now - wifiDownSince > 60000 && !recoveryAp) {
+        recoveryAp = true;
+        WiFi.mode(WIFI_AP_STA);
+        WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASS);
+        Serial.println("Recovery AP aberto (Wi-Fi caiu).");
+      }
+      WiFi.reconnect();
+    } else {
+      wifiDownSince = 0;
+      if (recoveryAp) {
+        recoveryAp = false;
+        WiFi.softAPdisconnect(true);
+        WiFi.mode(WIFI_STA);
+      }
+    }
+  }
+  if (now - lastStatsPersist > STATS_PERSIST_MS) persistStats();
+  // Weekly blocklist auto-update when a URL is configured and NTP is sane.
+  if (!setupMode && cfg.blocklistUrl.length() && now - lastListCheck > 3600000UL) {
+    lastListCheck = now;
+    prefs.begin("xoads", true);
+    unsigned long updated = prefs.getULong("blupdated", 0);
+    prefs.end();
+    time_t t = time(nullptr);
+    if (t > 1700000000 && (unsigned long)t - updated > 7UL * 86400UL) {
+      String msg;
+      downloadBlocklist(msg);
+      Serial.println(msg);
+    }
+  }
+  delay(1);  // yield to Wi-Fi stack; DNS polling stays sub-millisecond-ish
+}

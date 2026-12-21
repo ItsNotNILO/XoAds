@@ -1,0 +1,223 @@
+# 🚫 Xô Ads — whole-home ad blocking on an ESP32
+
+🇺🇸 English | [🇧🇷 Português](README.pt-BR.md)
+
+> *"Xô" is Portuguese for "shoo!" — as in "shoo, ads!"*
+
+Xô Ads is a DNS sinkhole that runs on a tiny, cheap ESP32 board: every
+device on your network asks it to resolve domains, and known ad/tracker
+domains get an empty answer (`0.0.0.0`), so the ad never loads. Everything
+else resolves normally through an upstream resolver (Quad9/Cloudflare by
+default, DNS-over-HTTPS optional).
+
+Written from scratch.
+
+> ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
+> ESP32 classic and ESP32-C3 and the host tests pass, but the first
+> real-board test is still pending. Treat v1.0.2 as a pre-release until
+> that test happens. A project website is also coming soon.
+
+## What it does better
+
+- **Web OTA updates** with dual A/B partitions and rollback — no USB cable
+  needed after the first flash.
+- **Blocklist with A/B slots**: the binary list is validated (magic +
+  CRC32 + sort order) before activation, so a power cut mid-update never
+  corrupts the active list. Optional weekly auto-update from a URL.
+- **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
+  are caught by inspecting the response.
+- **DNS-over-TCP** on port 53 for large/truncated answers.
+- **Cache** of 48 full responses with TTL aging and negative caching;
+  20 concurrent queries in flight, secondary-upstream retry after 900 ms
+  and SERVFAIL at 2.8 s, so clients never hang.
+- **Security**: admin login, CSRF protection, LAN-only panel, per-client
+  rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie.
+- **Observability**: stats panel, `/healthz`, Prometheus `/metrics`, and a
+  recent-queries log that is **off by default** for privacy.
+- **Host tests** for the DNS parser/hash/CRC (`tests/host_test.cpp`).
+
+Deliberately left out to keep the firmware lean: a 60+ list catalog,
+full parental controls, LAN device discovery, and DoH as the default
+(UDP upstream has much lower latency on an ESP32; DoH is a panel option).
+SafeSearch / restricted YouTube are included as simple toggles.
+
+## What it blocks — and what it doesn't
+
+✅ Ads and trackers in websites, apps, Smart TVs and mobile games.
+
+❌ **YouTube, Instagram and Facebook ads will not disappear**: they are
+served from the same domain as the content. That is true of every DNS
+blocker, Pi-hole included. Use a browser blocker for those.
+
+Other honest limitations:
+
+- Apps with built-in encrypted DNS (embedded DoH, Android "Private DNS")
+  **bypass** the filter. Turn Private DNS off on devices, or block it at
+  the router.
+- If the board powers off or hangs, the house loses name resolution
+  ("no internet") until it comes back — the price of a single cheap DNS.
+  The watchdog reboots it within ~30 s if something hangs; use a decent
+  USB power supply and, for real redundancy, a second board.
+- Wi-Fi is **2.4 GHz only** (ESP32 limit). Power draw is ~0.5 W.
+
+## Hardware
+
+Any ESP32 / ESP32-C3 / ESP32-S3 board with Wi-Fi and **4 MB+ flash**
+(ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works).
+Not supported: ESP8266, ESP32-H2 (no Wi-Fi), 2 MB modules.
+You need a USB **data** cable for the first flash.
+
+## Install without compiling (release kit)
+
+The release kit ships a complete **factory** image (bootloader +
+partitions + firmware in one file) and a ready `blocklist.bin` with
+69,234 domains (OISD small):
+
+- ESP32-C3 Super Mini: `XoAds-v1.0.2-ESP32-C3-factory.bin`
+- Classic ESP32 (DevKit): `XoAds-v1.0.2-ESP32-factory.bin`
+
+Flash from the browser, nothing to install: open the
+[Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
+in **Chrome or Edge** on a PC (Web Serial; don't count on Brave), plug the
+board in with a USB **data** cable, hold **BOOT**, tap **RST/EN**, release
+BOOT, click **Connect** and pick the board's port. Then **Choose a file…**
+with your board's factory image, confirm **Offset 0x0**, and click
+**Program**. When it finishes, tap RST/EN.
+
+The `firmware-*-v1.0.2.bin` files (without "factory") are the app only:
+they are for OTA updates from the panel, **not** for the first flash.
+
+After the first setup (below), open the panel at `http://xoads.local`,
+go to **Settings → Ready blocklist**, pick the kit's `blocklist.bin` and
+click **Upload blocklist from PC**. No file hosting or Python needed.
+
+## First setup
+
+1. Power the board over USB. It creates the Wi-Fi network
+   **`XoAds-Setup`** (password `xoads-setup`).
+2. Join it and open **http://192.168.4.1** (turn mobile data off if the
+   page doesn't load). Pick your 2.4 GHz Wi-Fi, create the admin
+   password, and save. The board reboots and joins your network.
+3. Find its IP (router client list, or `http://xoads.local`) and
+   **reserve that IP in the router** (DHCP reservation) so it never
+   changes. Without a reservation, a router reboot can hand it a
+   different IP and break DNS for the whole house.
+
+## Point your home at Xô Ads
+
+**Router (recommended, covers everything):** router page (usually
+`192.168.1.1` or `192.168.0.1`) → **LAN / DHCP** → **Primary DNS** = the
+board's IP, **secondary DNS empty** (or the same IP — if you put
+`8.8.8.8`, devices will bypass the filter). Save and reconnect devices.
+
+If your ISP router locks that option, set it per device:
+
+- **Windows:** Settings → Network & internet → Wi-Fi → Properties → DNS
+  server assignment → Manual → IPv4 → Preferred DNS = board IP. In
+  Chrome/Edge, leave "Use secure DNS" on the system default.
+- **Android:** Wi-Fi → gear icon → Advanced → Static IP → DNS 1 = board
+  IP; and set **Private DNS** to **Off**.
+- **iPhone:** Wi-Fi → (i) → Configure DNS → Manual → board IP only.
+- **Smart TV:** Network → IP settings → manual DNS = board IP.
+
+Quick test: `nslookup doubleclick.net <board-IP>` should answer
+`0.0.0.0`; `nslookup example.com <board-IP>` resolves normally.
+
+## Blocklist
+
+The firmware ships with only a small seed list (~80 of the worst
+trackers) — the full list does **not** live inside the firmware. The kit
+includes a ready `blocklist.bin` (OISD small, 69,234 domains) to upload
+from the panel. To build a fresh one on a PC:
+
+```bash
+python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
+```
+
+OISD small (~69k domains) fits the A/B slots of a 4 MB flash (75k cap).
+Bigger lists (AdGuard DNS Filter ~207k, HaGeZi Multi ~202k) overflow that
+cap: the builder prunes redundant subdomains and, if still over, keeps
+the most general domains — but a curated right-sized list blocks better
+than a giant truncated one. On an 8 MB board, raise `--max` and adjust
+the partitions. Upload the generated file from the panel, or host it
+where the board can download it (raw GitHub file from your fork, a NAS,
+or `python3 -m http.server` for a quick test), paste the URL in the
+panel (**Blocklist URL**) and click **Update blocklist now**. With the
+URL saved, it auto-updates once a week. The builder accepts hosts,
+AdGuard (`||domain^`) and plain domain lists; `--allow domain` excludes
+false positives.
+
+> Integrity note: the HTTPS download uses `setInsecure()` (no certificate
+> validation) — protection comes from CRC32 + format/sort validation
+> before activation, and the old list is kept on any failure. Whoever
+> controls your network could serve a valid-looking tampered list; if
+> that worries you, host it on your LAN or pin the root certificate in
+> the code.
+
+## Web panel (`http://xoads.local`)
+
+Stats, pause/resume (5/30 min), upstreams, optional DoH, blocking mode
+(null IP or NXDOMAIN), SafeSearch/restricted YouTube, always-allow /
+always-block lists, local records (`nas.lan=192.168.1.10`,
+`*.lab.lan=...`), recent queries (opt-in), OTA, reboot and factory
+reset. Holding **BOOT for 5 s** also resets everything. If Wi-Fi drops
+for more than 60 s, the board reopens the `XoAds-Setup` network so you
+can fix it without a reset.
+
+## FAQ
+
+**Will it hurt my ping in League of Legends or other games?**
+No. DNS is only used when opening the game/logging in; the match itself
+doesn't use DNS, so ping and gameplay are untouched.
+
+**Steam, Epic, Ubisoft downloads?**
+Normal, full speed. Downloads come from CDNs that aren't on the blocklist,
+and DNS is only involved at the start.
+
+**What if the board goes down?**
+The watchdog reboots it within ~30 s. While it's down, name resolution
+fails house-wide — that's the trade-off of a single DNS. A secondary DNS
+in the router would keep the house online but let devices bypass the
+filter whenever they feel like it, so the recommendation is to leave it
+empty and use a decent USB power supply.
+
+**Do I need a PC running all the time?**
+No. Just the board on a USB power supply, ~0.5 W.
+
+## Build from source
+
+With [PlatformIO](https://platformio.org/install) installed:
+
+```bash
+pio run -e esp32dev -t upload      # classic ESP32 (DevKit v1)
+pio run -e esp32-c3 -t upload      # ESP32-C3
+pio run -e esp32-s3 -t upload      # ESP32-S3
+pio device monitor                 # serial log (115200)
+```
+
+After the first flash, updates go through the web panel (OTA):
+`pio run -e esp32dev` produces `.pio/build/esp32dev/firmware.bin`; upload
+it under **System → Update firmware** in the panel.
+
+Host tests (DNS parser/hash/CRC, no board needed):
+
+```bash
+g++ -std=c++17 -I src tests/host_test.cpp -o /tmp/host_test && /tmp/host_test
+```
+
+## Project layout
+
+```
+platformio.ini / partitions.csv   build + flash layout with OTA A/B
+src/main.cpp                      DNS proxy, cache, panel, portal, OTA
+src/blocklist.{h,cpp}             Bloom filter + binary search on LittleFS
+src/dnsutil.h                     pure parser/hash/CRC (host-testable)
+src/webui.h                       panel + captive portal (no external assets)
+src/config.h                      defaults and constants
+tools/build_blocklist.py          builds blocklist.bin from public lists
+tests/host_test.cpp               host tests
+```
+
+## License
+
+License to be defined before the first release.
