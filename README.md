@@ -15,7 +15,7 @@ Written from scratch.
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
 > real-board test is still pending. Treat v1.0.2 as a pre-release until
-> that test happens.
+> that test happens. This branch is **v1.1.0** (not released yet).
 >
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
@@ -32,14 +32,31 @@ Written from scratch.
 - **Cache** of 48 full responses with TTL aging and negative caching;
   20 concurrent queries in flight, secondary-upstream retry after 900 ms
   and SERVFAIL at 2.8 s, so clients never hang.
+- **Category switches** (all off by default): 🔞 adult, 🎰 gambling
+  (including Brazilian betting sites), 📱 social networks, 🎬 streaming,
+  🎮 online games and 🦠 extra malware/phishing. These are curated lists
+  of the best-known domains per category (501 domains total) — strong
+  coverage, **not total**: a full adult list alone has tens of thousands
+  of domains and cannot fit an ESP32. Adult also forces SafeSearch and
+  YouTube Restricted. The always-allow list always wins.
 - **Security**: admin login, CSRF protection, LAN-only panel, per-client
-  rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie.
+  rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
+  **validated TLS** for DoH/update checks/blocklist downloads (pinned
+  root CAs for Quad9, Cloudflare, Google, Let's Encrypt and Sectigo —
+  an unknown CA fails closed; there is no insecure fallback) and
+  **DNS-rebinding protection** (public answers pointing at private IPs
+  are blocked; local records and the allowlist are exempt).
+- **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
+  "allow this domain" from recent queries, diagnostics with self-test
+  (Wi-Fi signal, upstream latency, heap, last list update), settings
+  backup export/import as JSON (no passwords inside) and a new-version
+  banner from GitHub releases (never auto-updates).
 - **Observability**: stats panel, `/healthz`, Prometheus `/metrics`, and a
   recent-queries log that is **off by default** for privacy.
 - **Host tests** for the DNS parser/hash/CRC (`tests/host_test.cpp`).
 
 Deliberately left out to keep the firmware lean: a 60+ list catalog,
-full parental controls, LAN device discovery, and DoH as the default
+per-device parental controls, LAN device discovery, and DoH as the default
 (UDP upstream has much lower latency on an ESP32; DoH is a panel option).
 SafeSearch / restricted YouTube are included as simple toggles.
 
@@ -151,18 +168,20 @@ false positives.
 
 > Integrity note: the HTTPS download uses `setInsecure()` (no certificate
 > validation) — protection comes from CRC32 + format/sort validation
-> before activation, and the old list is kept on any failure. Whoever
-> controls your network could serve a valid-looking tampered list; if
-> that worries you, host it on your LAN or pin the root certificate in
-> the code.
+> before activation, and the old list is kept on any failure. HTTPS
+> downloads validate the TLS certificate against pinned root CAs; a
+> host with an unknown CA is refused.
 
 ## Web panel (`http://xoads.local`)
 
-Stats, pause/resume (5/30 min), upstreams, optional DoH, blocking mode
-(null IP or NXDOMAIN), SafeSearch/restricted YouTube, always-allow /
-always-block lists, local records (`nas.lan=192.168.1.10`,
-`*.lab.lan=...`), recent queries (opt-in), OTA, reboot and factory
-reset. Holding **BOOT for 5 s** also resets everything. If Wi-Fi drops
+Bilingual (🇧🇷/🇺🇸 flags, Portuguese by default): stats, pause/resume
+(5/30 min), category switches, upstreams, optional DoH with validated
+TLS, blocking mode (null IP or NXDOMAIN), SafeSearch/restricted
+YouTube, anti-rebinding toggle, always-allow / always-block lists,
+local records (`nas.lan=192.168.1.10`, `*.lab.lan=...`), recent
+queries (opt-in) with one-click allow, diagnostics + self-test,
+settings backup (JSON, no passwords), new-version banner, OTA, reboot
+and factory reset. Holding **BOOT for 5 s** also resets everything. If Wi-Fi drops
 for more than 60 s, the board reopens the `XoAds-Setup` network so you
 can fix it without a reset.
 
@@ -214,6 +233,8 @@ platformio.ini / partitions.csv   build + flash layout with OTA A/B
 src/main.cpp                      DNS proxy, cache, panel, portal, OTA
 src/blocklist.{h,cpp}             Bloom filter + binary search on LittleFS
 src/dnsutil.h                     pure parser/hash/CRC (host-testable)
+src/logic.h                       categories, anti-rebinding, validation
+src/certs.h                       pinned root CAs for validated TLS
 src/webui.h                       panel + captive portal (no external assets)
 src/config.h                      defaults and constants
 tools/build_blocklist.py          builds blocklist.bin from public lists

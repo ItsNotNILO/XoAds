@@ -22,6 +22,8 @@
 #include "config.h"
 #include "dnsutil.h"
 #include "blocklist.h"
+#include "logic.h"
+#include "certs.h"
 
 using namespace dnsutil;
 
@@ -36,6 +38,8 @@ struct Config {
   uint32_t pauseUntilMs = 0;         // millis() deadline, 0 = not paused
   uint8_t blockMode = 0;             // 0 = null IP, 1 = NXDOMAIN
   bool safeSearch = false;
+  uint8_t cats = 0;                  // category bitmask, all off by default
+  bool rebind = true;                // anti DNS-rebinding
   bool queryLog = false;             // privacy: off unless the owner opts in
   String allowList, blockList, localRecords;  // comma / semicolon separated
   String blocklistUrl;
@@ -60,6 +64,8 @@ static void loadConfig() {
   cfg.protection = prefs.getBool("prot", true);
   cfg.blockMode = prefs.getUChar("bmode", 0);
   cfg.safeSearch = prefs.getBool("safes", false);
+  cfg.cats = prefs.getUChar("cats", 0);
+  cfg.rebind = prefs.getBool("rebind", true);
   cfg.queryLog = prefs.getBool("qlog", false);
   cfg.allowList = prefs.getString("allow", "");
   cfg.blockList = prefs.getString("block", "");
@@ -76,6 +82,7 @@ static void saveConfig() {
   prefs.putBool("doh", cfg.useDoH);        prefs.putString("dohurl", cfg.dohUrl);
   prefs.putBool("prot", cfg.protection);   prefs.putUChar("bmode", cfg.blockMode);
   prefs.putBool("safes", cfg.safeSearch);  prefs.putBool("qlog", cfg.queryLog);
+  prefs.putUChar("cats", cfg.cats);        prefs.putBool("rebind", cfg.rebind);
   prefs.putString("allow", cfg.allowList); prefs.putString("block", cfg.blockList);
   prefs.putString("local", cfg.localRecords);
   prefs.putString("blurl", cfg.blocklistUrl);
@@ -156,11 +163,18 @@ static bool listMatch(const String& list, const char* domain) {
   }
   return false;
 }
-static bool isBlocked(const char* domain) {
-  if (listMatch(cfg.allowList, domain)) return false;   // allowlist wins
+static bool domainBlockedNoAllow(const char* domain) {
   if (listMatch(cfg.blockList, domain)) return true;
+  if (xoads::categoryMatch(domain, cfg.cats)) return true;
   for (const char* s : kSeed) if (suffixMatch(domain, s)) return true;
   return gBlocklist.containsDomain(domain);
+}
+static bool isBlocked(const char* domain) {
+  if (listMatch(cfg.allowList, domain)) return false;   // allowlist wins
+  return domainBlockedNoAllow(domain);
+}
+static bool safeSearchActive() {
+  return cfg.safeSearch || (cfg.cats & xoads::CAT_ADULT);
 }
 static bool protectionActive() {
   return cfg.protection && (cfg.pauseUntilMs == 0 || (int32_t)(millis() - cfg.pauseUntilMs) >= 0);
@@ -327,12 +341,24 @@ static bool answerCloaksTracker(uint8_t* pkt, size_t len) {
     if (type == 5 && pos + 10 + rdlen <= len) {  // CNAME
       char target[256];
       if (parseName(pkt, len, pos + 10, target, sizeof(target)) > 0 &&
-          !listMatch(cfg.allowList, target) &&
-          (listMatch(cfg.blockList, target) || gBlocklist.containsDomain(target)))
+          !listMatch(cfg.allowList, target) && domainBlockedNoAllow(target))
         return true;
     }
     pos += 10 + rdlen;
     if (pos > len) return false;
+  }
+  return false;
+}
+
+// Full answer inspection: CNAME cloaking + anti-rebinding. Local records
+// and allowlisted names may legitimately resolve to private addresses.
+static bool answerIsBad(uint8_t* pkt, size_t len, const char* qname) {
+  if (!protectionActive()) return false;
+  if (answerCloaksTracker(pkt, len)) return true;
+  if (cfg.rebind && !listMatch(cfg.allowList, qname)) {
+    IPAddress localIp;
+    if (!localRecordIp(qname, localIp) && xoads::answerHasPrivateAddress(pkt, len))
+      return true;
   }
   return false;
 }
@@ -389,9 +415,14 @@ static bool forwardUdp(Pending& p, const String& upstream) {
 // DoH upstream (optional, synchronous): RFC 8484 POST. Blocks the loop for
 // the TLS round-trip, so UDP remains the default for latency; enable DoH
 // only if upstream privacy matters more than response time.
+static void applyRootCAs(WiFiClientSecure& client) {
+  // Validated TLS against pinned roots (see certs.h). Unknown CAs fail
+  // closed; there is deliberately no setInsecure() fallback.
+  client.setCACert(kRootCAs);
+}
 static size_t forwardDoH(const uint8_t* q, size_t qlen, uint8_t* out, size_t outSize) {
   WiFiClientSecure client;
-  client.setInsecure();  // TODO(owner): pin CA bundle for production use
+  applyRootCAs(client);
   client.setTimeout(3);
   HTTPClient http;
   if (!http.begin(client, cfg.dohUrl)) return 0;
@@ -432,7 +463,7 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     logQuery(qname, client, true);
     return blockedResponse(q, qlen, qtype, out, outSize);
   }
-  if (cfg.safeSearch && (qtype == 1 || qtype == 28)) {
+  if (safeSearchActive() && (qtype == 1 || qtype == 28)) {
     if (const char* target = safeSearchTarget(qname)) {
       uint8_t rdata[128];
       size_t rl = encodeName(target, rdata, sizeof(rdata));
@@ -442,6 +473,10 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
   uint64_t key = cacheKey(qname, qtype, qclass);
   size_t cachedLen = 0;
   if (cacheGet(key, clientId, out, cachedLen)) {
+    if (answerIsBad(out, cachedLen, qname)) {
+      stats.blocked++;
+      return blockedResponse(q, qlen, qtype, out, outSize);
+    }
     stats.cached++;
     logQuery(qname, client, false);
     return (int)cachedLen;
@@ -452,7 +487,7 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
   if (cfg.useDoH) {
     size_t n = forwardDoH(q, qlen, out, outSize);
     if (n >= 12) {
-      if (protectionActive() && answerCloaksTracker(out, n)) {
+      if (answerIsBad(out, n, qname)) {
         stats.blocked++;
         return blockedResponse(q, qlen, qtype, out, outSize);
       }
@@ -479,7 +514,7 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     size_t got = c.readBytes(out, rlen);
     c.stop();
     if (got == rlen && got >= 12) {
-      if (protectionActive() && answerCloaksTracker(out, got)) {
+      if (answerIsBad(out, got, qname)) {
         stats.blocked++;
         return blockedResponse(q, qlen, qtype, out, outSize);
       }
@@ -521,7 +556,7 @@ static void pollUpstream() {
   for (auto& p : pending) {
     if (!p.active || p.upstreamId != id) continue;
     p.active = false;
-    if (protectionActive() && answerCloaksTracker(buf, len)) {
+    if (answerIsBad(buf, len, p.qname)) {
       stats.blocked++;
       uint8_t out[600];
       size_t n = blockedResponse(p.query, p.qlen, p.qtype, out, sizeof(out));
@@ -682,7 +717,7 @@ static bool downloadBlocklist(String& message) {
   WiFiClientSecure secure;
   WiFiClient plain;
   bool https = cfg.blocklistUrl.startsWith("https://");
-  if (https) secure.setInsecure();  // integrity comes from CRC + sorted check
+  if (https) applyRootCAs(secure);  // validated TLS; CRC + sorted check on top
   bool ok = https ? http.begin(secure, cfg.blocklistUrl) : http.begin(plain, cfg.blocklistUrl);
   if (!ok) { message = "URL inválida."; return false; }
   http.setTimeout(15000);
@@ -727,6 +762,103 @@ static void factoryReset() {
   LittleFS.remove("/block_b.bin");
   delay(300);
   ESP.restart();
+}
+
+static bool hasKey(const String& body, const char* key) {
+  return body.indexOf(String("\"") + key + "\":") >= 0;
+}
+static long upstreamLatencyMs = -1;
+static String updateVersion, updateUrl;
+static uint32_t lastUpdateCheckMs = 0;
+static void checkForUpdate() {
+  // At most every 6 h, only when the panel asks for status. Any failure
+  // is silent; this never downloads or installs anything by itself.
+  uint32_t now = millis();
+  if (lastUpdateCheckMs && now - lastUpdateCheckMs < 6UL * 3600000UL) return;
+  lastUpdateCheckMs = now;
+  WiFiClientSecure client;
+  applyRootCAs(client);
+  client.setTimeout(4);
+  HTTPClient http;
+  if (!http.begin(client, "https://api.github.com/repos/ItsNotNILO/XoAds/releases/latest"))
+    return;
+  http.addHeader("User-Agent", "XoAds/" FW_VERSION);
+  http.setTimeout(4000);
+  if (http.GET() == 200) {
+    String body = http.getString();
+    String tag = jsonStr(body, "tag_name");
+    if (tag.length() && xoads::compareVersion(tag.c_str(), FW_VERSION) > 0) {
+      updateVersion = tag.startsWith("v") ? tag.substring(1) : tag;
+      updateUrl = jsonStr(body, "html_url");
+    } else {
+      updateVersion = "";
+      updateUrl = "";
+    }
+  }
+  http.end();
+}
+static long measureUpstreamLatency() {
+  IPAddress up;
+  if (!up.fromString(cfg.upstream1)) return -1;
+  uint8_t q[64];
+  put16(q, (uint16_t)esp_random()); put16(q + 2, 0x0100);
+  put16(q + 4, 1); put16(q + 6, 0); put16(q + 8, 0); put16(q + 10, 0);
+  size_t n = encodeName("example.com", q + 12, sizeof(q) - 12);
+  if (!n) return -1;
+  put16(q + 12 + n, 1); put16(q + 12 + n + 2, 1);
+  WiFiUDP udp;
+  udp.begin(0);
+  uint32_t t0 = millis();
+  udp.beginPacket(up, 53);
+  udp.write(q, 12 + n + 4);
+  udp.endPacket();
+  long result = -1;
+  while (millis() - t0 < 2000) {
+    if (udp.parsePacket() >= 12) { result = (long)(millis() - t0); break; }
+    delay(2);
+  }
+  udp.stop();
+  upstreamLatencyMs = result;
+  return result;
+}
+static String backupJson() {
+  String j = "{\"app\":\"xoads\",\"version\":\"" FW_VERSION "\"";
+  j += ",\"up1\":\"" + jsonEsc(cfg.upstream1) + "\",\"up2\":\"" + jsonEsc(cfg.upstream2) + "\"";
+  j += ",\"doh\":" + String(cfg.useDoH ? "true" : "false");
+  j += ",\"dohurl\":\"" + jsonEsc(cfg.dohUrl) + "\"";
+  j += ",\"bmode\":" + String(cfg.blockMode);
+  j += ",\"safes\":" + String(cfg.safeSearch ? "true" : "false");
+  j += ",\"rebind\":" + String(cfg.rebind ? "true" : "false");
+  j += ",\"qlog\":" + String(cfg.queryLog ? "true" : "false");
+  j += ",\"cats\":" + String(cfg.cats);
+  j += ",\"allow\":\"" + jsonEsc(cfg.allowList) + "\"";
+  j += ",\"block\":\"" + jsonEsc(cfg.blockList) + "\"";
+  j += ",\"local\":\"" + jsonEsc(cfg.localRecords) + "\"";
+  j += ",\"blurl\":\"" + jsonEsc(cfg.blocklistUrl) + "\"";
+  j += ",\"staticIp\":\"" + jsonEsc(cfg.staticIp) + "\"";
+  j += ",\"gateway\":\"" + jsonEsc(cfg.gateway) + "\"";
+  j += ",\"netmask\":\"" + jsonEsc(cfg.netmask) + "\"}";
+  return j;
+}
+static bool validLocalRecords(const String& s) {
+  if (!s.length()) return true;
+  int start = 0;
+  while (start < (int)s.length()) {
+    int semi = s.indexOf(';', start);
+    if (semi < 0) semi = s.length();
+    String item = s.substring(start, semi);
+    item.trim();
+    if (item.length()) {
+      int eq = item.indexOf('=');
+      if (eq <= 0) return false;
+      char norm[256];
+      if (!dnsutil::normalizeDomain(item.substring(0, eq).c_str(), norm, sizeof(norm)))
+        return false;
+      if (!xoads::validIPv4(item.substring(eq + 1).c_str())) return false;
+    }
+    start = semi + 1;
+  }
+  return true;
 }
 
 static void setupWeb() {
@@ -786,6 +918,7 @@ static void setupWeb() {
   });
   server.on("/api/status", HTTP_GET, []() {
     if (!requireAuth()) return;
+    if (!setupMode) checkForUpdate();
     String j = "{\"version\":\"" FW_VERSION "\"";
     j += ",\"protection\":" + String(protectionActive() ? "true" : "false");
     j += ",\"total\":" + String((unsigned long)stats.total);
@@ -806,6 +939,16 @@ static void setupWeb() {
     j += ",\"block\":\"" + jsonEsc(cfg.blockList) + "\"";
     j += ",\"local\":\"" + jsonEsc(cfg.localRecords) + "\"";
     j += ",\"blurl\":\"" + jsonEsc(cfg.blocklistUrl) + "\"";
+    j += ",\"cats\":" + String(cfg.cats);
+    j += ",\"rebind\":" + String(cfg.rebind ? "true" : "false");
+    j += ",\"rssi\":" + String(WiFi.RSSI());
+    j += ",\"ssid\":\"" + jsonEsc(WiFi.SSID()) + "\"";
+    j += ",\"upLatencyMs\":" + String(upstreamLatencyMs);
+    prefs.begin("xoads", true);
+    j += ",\"listUpdated\":" + String(prefs.getULong("blupdated", 0));
+    prefs.end();
+    j += ",\"updateVersion\":\"" + jsonEsc(updateVersion) + "\"";
+    j += ",\"updateUrl\":\"" + jsonEsc(updateUrl) + "\"";
     j += ",\"log\":[";
     bool first = true;
     for (int i = 0; i < 32; i++) {
@@ -823,14 +966,19 @@ static void setupWeb() {
   server.on("/api/config", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     String b = server.arg("plain");
-    cfg.upstream1 = jsonStr(b, "up1"); cfg.upstream2 = jsonStr(b, "up2");
+    if (hasKey(b, "up1")) cfg.upstream1 = jsonStr(b, "up1");
+    if (hasKey(b, "up2")) cfg.upstream2 = jsonStr(b, "up2");
     cfg.useDoH = jsonBool(b, "doh", cfg.useDoH);
-    cfg.dohUrl = jsonStr(b, "dohurl");
+    if (hasKey(b, "dohurl")) cfg.dohUrl = jsonStr(b, "dohurl");
     cfg.blockMode = (uint8_t)jsonNum(b, "bmode", cfg.blockMode);
     cfg.safeSearch = jsonBool(b, "safes", cfg.safeSearch);
+    cfg.rebind = jsonBool(b, "rebind", cfg.rebind);
     cfg.queryLog = jsonBool(b, "qlog", cfg.queryLog);
-    cfg.allowList = jsonStr(b, "allow"); cfg.blockList = jsonStr(b, "block");
-    cfg.localRecords = jsonStr(b, "local"); cfg.blocklistUrl = jsonStr(b, "blurl");
+    if (hasKey(b, "cats")) cfg.cats = (uint8_t)(jsonNum(b, "cats", cfg.cats) & 0x3F);
+    if (hasKey(b, "allow")) cfg.allowList = jsonStr(b, "allow");
+    if (hasKey(b, "block")) cfg.blockList = jsonStr(b, "block");
+    if (hasKey(b, "local")) cfg.localRecords = jsonStr(b, "local");
+    if (hasKey(b, "blurl")) cfg.blocklistUrl = jsonStr(b, "blurl");
     saveConfig();
     sendJson("{\"ok\":true,\"message\":\"Configuração salva.\"}");
   });
@@ -898,6 +1046,91 @@ static void setupWeb() {
         listUploadOk = false;
       }
     });
+  server.on("/api/allow-domain", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    char norm[256];
+    String d = jsonStr(server.arg("plain"), "domain");
+    if (!dnsutil::normalizeDomain(d.c_str(), norm, sizeof(norm))) {
+      sendJson("{\"ok\":false,\"message\":\"Domínio inválido / Invalid domain.\"}");
+      return;
+    }
+    if (!listMatch(cfg.allowList, norm)) {
+      if (cfg.allowList.length()) cfg.allowList += ",";
+      cfg.allowList += norm;
+      saveConfig();
+    }
+    sendJson(String("{\"ok\":true,\"message\":\"") + norm +
+             " liberado / allowed.\"}");
+  });
+  server.on("/api/selftest", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    bool en = jsonStr(server.arg("plain"), "lang") == "en";
+    long lat = measureUpstreamLatency();
+    String j = "{\"ok\":true,\"lines\":[";
+    auto line = [&](const String& txt, bool first) {
+      if (!first) j += ",";
+      j += "\"" + jsonEsc(txt) + "\"";
+    };
+    line(String(WiFi.status() == WL_CONNECTED ? "✅ " : "❌ ") +
+         (en ? "Wi-Fi " : "Wi-Fi ") + WiFi.SSID() + " (" + String(WiFi.RSSI()) + " dBm)", true);
+    line(String(lat >= 0 ? "✅ " : "❌ ") +
+         (en ? "Upstream " : "Upstream ") + cfg.upstream1 +
+         (lat >= 0 ? " — " + String(lat) + " ms"
+                   : (en ? " — no answer" : " — sem resposta")), false);
+    line(String(gBlocklist.count() ? "✅ " : "⚠️ ") +
+         (en ? "Blocklist: " : "Blocklist: ") + String(gBlocklist.count()) +
+         (en ? " domains" : " domínios") +
+         (gBlocklist.count() ? "" : (en ? " (seed list only — upload blocklist.bin)"
+                                        : " (só lista semente — envie o blocklist.bin)")), false);
+    line("✅ " + String(en ? "Free heap: " : "Heap livre: ") +
+         String(ESP.getFreeHeap() / 1024) + " KB", false);
+    line(String(protectionActive() ? "✅ " : "⚠️ ") +
+         (en ? (protectionActive() ? "Protection active" : "Protection paused")
+             : (protectionActive() ? "Proteção ativa" : "Proteção pausada")), false);
+    j += "]}";
+    sendJson(j);
+  });
+  server.on("/api/backup", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    sendJson(backupJson());
+  });
+  server.on("/api/restore", HTTP_POST, []() {
+    if (!requireAuth() || !requireCsrf()) return;
+    String b = server.arg("plain");
+    auto fail = []() {
+      sendJson("{\"ok\":false,\"message\":\"Backup inválido / Invalid backup.\"}");
+    };
+    if (jsonStr(b, "app") != "xoads") { fail(); return; }
+    String up1 = jsonStr(b, "up1"), up2 = jsonStr(b, "up2");
+    String dohurl = jsonStr(b, "dohurl"), blurl = jsonStr(b, "blurl");
+    String allow = jsonStr(b, "allow"), block = jsonStr(b, "block");
+    String local = jsonStr(b, "local");
+    String sip = jsonStr(b, "staticIp"), gw = jsonStr(b, "gateway");
+    String mask = jsonStr(b, "netmask");
+    long bmode = jsonNum(b, "bmode", 0), cats = jsonNum(b, "cats", 0);
+    if (!xoads::validIPv4(up1.c_str()) || !xoads::validIPv4(up2.c_str()) ||
+        (dohurl.length() && !xoads::validHttpsUrl(dohurl.c_str())) ||
+        (blurl.length() && !xoads::validHttpsUrl(blurl.c_str())) ||
+        !xoads::validDomainList(allow.c_str()) ||
+        !xoads::validDomainList(block.c_str()) || !validLocalRecords(local) ||
+        (sip.length() && !xoads::validIPv4(sip.c_str())) ||
+        (gw.length() && !xoads::validIPv4(gw.c_str())) ||
+        (mask.length() && !xoads::validIPv4(mask.c_str())) ||
+        bmode < 0 || bmode > 1 || cats < 0 || cats > 0x3F) { fail(); return; }
+    cfg.upstream1 = up1; cfg.upstream2 = up2;
+    cfg.useDoH = jsonBool(b, "doh", false); cfg.dohUrl = dohurl;
+    cfg.blockMode = (uint8_t)bmode;
+    cfg.safeSearch = jsonBool(b, "safes", false);
+    cfg.rebind = jsonBool(b, "rebind", true);
+    cfg.queryLog = jsonBool(b, "qlog", false);
+    cfg.cats = (uint8_t)cats;
+    cfg.allowList = allow; cfg.blockList = block;
+    cfg.localRecords = local; cfg.blocklistUrl = blurl;
+    cfg.staticIp = sip; cfg.gateway = gw;
+    if (mask.length()) cfg.netmask = mask;
+    saveConfig();
+    sendJson("{\"ok\":true,\"message\":\"Backup restaurado / Backup restored.\"}");
+  });
   server.on("/api/reboot", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     sendJson("{\"ok\":true,\"message\":\"Reiniciando…\"}");
