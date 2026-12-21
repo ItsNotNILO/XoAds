@@ -39,20 +39,22 @@ Written from scratch.
   coverage, **not total**: a full adult list alone has tens of thousands
   of domains and cannot fit an ESP32. Adult also forces SafeSearch and
   YouTube Restricted. The always-allow list always wins.
-- **Security**: admin login, CSRF protection, LAN-only panel, per-client
+- **Security**: admin login, CSRF protection, per-client
   rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
   **validated TLS** for DoH/update checks/blocklist downloads (pinned
   root CAs for Quad9, Cloudflare, Google, Let's Encrypt and Sectigo —
   an unknown CA fails closed; there is no insecure fallback) and
   **DNS-rebinding protection** (public answers pointing at private IPs
-  are blocked; local records and the allowlist are exempt).
+  are blocked; local records and the allowlist are exempt). The panel is
+  meant for your LAN only — do not port-forward it to the internet.
 - **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
   "allow this domain" from recent queries, diagnostics with self-test
   (Wi-Fi signal, upstream latency, heap, last list update), settings
   backup export/import as JSON (no passwords inside) and a new-version
   banner from GitHub releases (never auto-updates).
-- **Observability**: stats panel, `/healthz`, Prometheus `/metrics`, and a
-  recent-queries log that is **off by default** for privacy.
+- **Observability**: stats panel, `/healthz`, Prometheus `/metrics`
+  (login required), and a recent-queries log that is **off by
+  default** for privacy.
 - **Host tests** for the DNS parser/hash/CRC (`tests/host_test.cpp`).
 
 Deliberately left out to keep the firmware lean: a 60+ list catalog,
@@ -85,12 +87,15 @@ Other honest limitations:
 
 Any ESP32 / ESP32-C3 / ESP32-S3 board with Wi-Fi and **4 MB+ flash**
 (ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works).
+The release kit and the browser installer cover ESP32 classic and
+ESP32-C3 only; ESP32-S3 is build-from-source for now.
 Not supported: ESP8266, ESP32-H2 (no Wi-Fi), 2 MB modules.
 You need a USB **data** cable for the first flash.
 
 ## Install without compiling (release kit)
 
-The release kit ships a complete **factory** image (bootloader +
+The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.0)
+ships a complete **factory** image (bootloader +
 partitions + firmware in one file) and a ready `blocklist.bin` with
 69,234 domains (OISD small):
 
@@ -118,7 +123,9 @@ click **Upload blocklist from PC**. No file hosting or Python needed.
    **`XoAds-Setup`** (password `xoads-setup`).
 2. Join it and open **http://192.168.4.1** (turn mobile data off if the
    page doesn't load). Pick your 2.4 GHz Wi-Fi, create the admin
-   password, and save. The board reboots and joins your network.
+   password (8+ characters), and save. The optional static-IP/gateway
+   fields can stay empty — reserving the IP in the router (next step)
+   is the recommended path. The board reboots and joins your network.
 3. Find its IP (router client list, or `http://xoads.local`) and
    **reserve that IP in the router** (DHCP reservation) so it never
    changes. Without a reservation, a router reboot can hand it a
@@ -180,7 +187,7 @@ Quick test: `nslookup doubleclick.net <board-IP>` should answer
 
 ## Blocklist
 
-The firmware ships with only a small seed list (~80 of the worst
+The firmware ships with only a small seed list (75 of the worst
 trackers) — the full list does **not** live inside the firmware. The kit
 includes a ready `blocklist.bin` (OISD small, 69,234 domains) to upload
 from the panel. To build a fresh one on a PC:
@@ -202,11 +209,10 @@ URL saved, it auto-updates once a week. The builder accepts hosts,
 AdGuard (`||domain^`) and plain domain lists; `--allow domain` excludes
 false positives.
 
-> Integrity note: the HTTPS download uses `setInsecure()` (no certificate
-> validation) — protection comes from CRC32 + format/sort validation
-> before activation, and the old list is kept on any failure. HTTPS
-> downloads validate the TLS certificate against pinned root CAs; a
-> host with an unknown CA is refused.
+> Integrity note: HTTPS downloads validate the TLS certificate against
+> pinned root CAs, on top of CRC32 + format/sort validation before
+> activation; the old list is kept on any failure, and a host with an
+> unknown CA is refused.
 
 ## Web panel (`http://xoads.local`)
 

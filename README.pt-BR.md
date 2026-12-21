@@ -38,22 +38,23 @@ Escrito do zero.
   cobertura forte, **não total**: só a lista adulta completa tem dezenas
   de milhares de domínios e não cabe num ESP32. Adulto também força
   SafeSearch e YouTube restrito. A lista "permitir sempre" sempre vence.
-- **Segurança**: login de administrador, proteção CSRF, painel só na LAN,
+- **Segurança**: login de administrador, proteção CSRF,
   rate-limit por cliente, guarda anti-spoofing de upstream, cookie
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
   download da blocklist (CAs raiz fixadas de Quad9, Cloudflare, Google,
   Let's Encrypt e Sectigo — CA desconhecida é recusada, sem fallback
   inseguro) e **proteção contra DNS rebinding** (resposta pública
   apontando pra IP privado é bloqueada; registros locais e a lista de
-  permitir são exceção).
+  permitir são exceção). O painel é pra sua rede local — não faça
+  port-forward dele pra internet.
 - **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
   este domínio" em 1 clique nas consultas recentes, diagnóstico com
   autoteste (sinal do Wi-Fi, latência do upstream, heap, última
   atualização da lista), backup das configurações em JSON (sem senhas) e
   aviso de versão nova das releases do GitHub (nunca atualiza sozinho).
 - **Observabilidade**: painel de estatísticas, `/healthz`, `/metrics`
-  (Prometheus) e log de consultas recentes **desligado por padrão**
-  (privacidade).
+  (Prometheus, exige login) e log de consultas recentes **desligado
+  por padrão** (privacidade).
 - **Testes de host** do parser DNS/hash/CRC (`tests/host_test.cpp`).
 
 Deixado de fora de propósito, pra manter o firmware enxuto: catálogo de
@@ -87,12 +88,15 @@ Outras limitações honestas:
 
 Qualquer placa ESP32 / ESP32-C3 / ESP32-S3 com Wi-Fi e **4 MB+ de flash**
 (ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
+O kit da release e o instalador pelo navegador cobrem só ESP32
+clássica e ESP32-C3; a ESP32-S3 por enquanto é só compilando do código.
 Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 É preciso um cabo USB **de dados** pra primeira gravação.
 
 ## Instalar sem compilar (kit da release)
 
-O kit da release traz a imagem **factory** completa (bootloader +
+O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.0)
+traz a imagem **factory** completa (bootloader +
 partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 69.234 domínios (OISD small):
 
@@ -121,7 +125,10 @@ precisa hospedar arquivo nem rodar Python.
    **`XoAds-Setup`** (senha `xoads-setup`).
 2. Conecte nela e abra **http://192.168.4.1** (desligue os dados móveis
    se a página não abrir). Escolha seu Wi-Fi de 2,4 GHz, crie a senha de
-   administrador e salve. Ela reinicia e entra na sua rede.
+   administrador (8+ caracteres) e salve. Os campos opcionais de IP
+   fixo/gateway podem ficar vazios — reservar o IP no roteador
+   (próximo passo) é o caminho recomendado. Ela reinicia e entra na
+   sua rede.
 3. Descubra o IP dela (lista de clientes do roteador, ou
    `http://xoads.local`) e **reserve esse IP no roteador** (DHCP
    reservation) pra ele nunca mudar. Sem reserva, um reboot do roteador
@@ -181,11 +188,11 @@ Se o roteador da operadora travar essa opção, configure por aparelho:
   plaquinha.
 
 Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
-`0.0.0.0`; `nslookup exemplo.com <IP-da-plaquinha>` resolve normal.
+`0.0.0.0`; `nslookup example.com <IP-da-plaquinha>` resolve normal.
 
 ## Blocklist
 
-O firmware vem só com uma lista-semente embutida (~80 domínios dos piores
+O firmware vem só com uma lista-semente embutida (75 domínios dos piores
 rastreadores) — a lista completa **não** vai dentro do firmware. O kit
 traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
 pelo painel. Para gerar uma nova no PC:
