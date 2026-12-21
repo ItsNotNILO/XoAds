@@ -12,9 +12,8 @@ Escrito do zero.
 
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
-> o primeiro teste em hardware real ainda está pendente. Trate a v1.0.2
-> como pré-release até esse teste acontecer. Esta branch é a **v1.1.0**
-> (ainda não lançada).
+> o primeiro teste em hardware real ainda está pendente. Trate a
+> **v1.1.0** como pré-release até esse teste acontecer.
 >
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
@@ -97,8 +96,8 @@ O kit da release traz a imagem **factory** completa (bootloader +
 partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 69.234 domínios (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.0.2-ESP32-C3-factory.bin`
-- ESP32 clássica (DevKit): `XoAds-v1.0.2-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
+- ESP32 clássica (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
 
 Gravação pelo navegador, sem instalar nada: abra o
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
@@ -108,7 +107,7 @@ o BOOT, clique em **Connect** e escolha a porta da placa. Depois
 **Choose a file…** no arquivo factory da sua placa, confira
 **Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
 
-Os arquivos `firmware-*-v1.0.2.bin` (sem "factory") são só o aplicativo:
+Os arquivos `firmware-*-v1.1.0.bin` (sem "factory") são só o aplicativo:
 servem para OTA pelo painel, **não** para a primeira gravação.
 
 Depois da primeira configuração (abaixo), entre no painel

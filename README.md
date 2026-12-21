@@ -14,8 +14,8 @@ Written from scratch.
 
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
-> real-board test is still pending. Treat v1.0.2 as a pre-release until
-> that test happens. This branch is **v1.1.0** (not released yet).
+> real-board test is still pending. Treat **v1.1.0** as a pre-release
+> until that test happens.
 >
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
@@ -94,8 +94,8 @@ The release kit ships a complete **factory** image (bootloader +
 partitions + firmware in one file) and a ready `blocklist.bin` with
 69,234 domains (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.0.2-ESP32-C3-factory.bin`
-- Classic ESP32 (DevKit): `XoAds-v1.0.2-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
+- Classic ESP32 (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
 
 Flash from the browser, nothing to install: open the
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
@@ -105,7 +105,7 @@ BOOT, click **Connect** and pick the board's port. Then **Choose a file…**
 with your board's factory image, confirm **Offset 0x0**, and click
 **Program**. When it finishes, tap RST/EN.
 
-The `firmware-*-v1.0.2.bin` files (without "factory") are the app only:
+The `firmware-*-v1.1.0.bin` files (without "factory") are the app only:
 they are for OTA updates from the panel, **not** for the first flash.
 
 After the first setup (below), open the panel at `http://xoads.local`,
