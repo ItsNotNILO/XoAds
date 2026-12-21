@@ -5,6 +5,7 @@
 
 # Compiled firmware / release artifacts (go to GitHub Releases, not git)
 *.bin
+!docs/firmware/*.bin
 *.elf
 *.zip
 

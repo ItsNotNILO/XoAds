@@ -13,8 +13,9 @@ Escrito do zero.
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
 > o primeiro teste em hardware real ainda está pendente. Trate a v1.0.2
-> como pré-release até esse teste acontecer. Um site do projeto também
-> está a caminho.
+> como pré-release até esse teste acontecer.
+>
+> 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
 ## O que ele faz melhor
 

@@ -15,7 +15,9 @@ Written from scratch.
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
 > real-board test is still pending. Treat v1.0.2 as a pre-release until
-> that test happens. A project website is also coming soon.
+> that test happens.
+>
+> 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
 ## What it does better
 

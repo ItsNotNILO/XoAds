@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32</title>
+<meta name="description" content="Xô Ads: whole-home DNS ad blocking on a tiny ESP32 board. Bloqueador de anúncios DNS para a casa inteira numa plaquinha ESP32.">
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--txt:#e2e8f0;--mut:#94a3b8;--acc:#dc2626;--blue:#2563eb;--ok:#22c55e}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.55}
+main{max-width:920px;margin:auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.logo{font-weight:800;font-size:22px}
+.lang{display:flex;gap:8px}
+.lang button{background:var(--card);border:2px solid transparent;border-radius:10px;padding:6px 10px;cursor:pointer;opacity:.55;filter:saturate(.4)}
+.lang button.active{opacity:1;filter:none;border-color:#fff;background:var(--acc)}
+.lang svg{display:block;width:34px;height:24px;border-radius:3px}
+.hero{text-align:center;padding:48px 10px 28px}
+.hero h1{font-size:clamp(34px,7vw,58px);margin:.1em 0}
+.hero p{color:var(--mut);max-width:640px;margin:14px auto;font-size:18px}
+.badge{display:inline-block;background:#78350f;color:#fde68a;border-radius:999px;padding:4px 14px;font-size:14px;font-weight:600}
+.cta{margin:26px 0 8px}
+esp-web-install-button button,.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 30px;font-size:18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.alt{background:var(--blue);font-size:15px;padding:11px 20px}
+small.note{color:var(--mut);display:block;margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:18px 0}
+.card{background:var(--card);border-radius:14px;padding:18px}
+.card h3{margin-top:0}
+section{margin:38px 0}h2{font-size:28px}
+ul{padding-left:20px}li{margin:6px 0}
+.ok{color:var(--ok);font-weight:700}.no{color:#f87171;font-weight:700}
+code{background:#020617;padding:2px 7px;border-radius:6px}
+details{background:var(--card);border-radius:12px;padding:14px 18px;margin:10px 0}
+summary{cursor:pointer;font-weight:700}
+footer{color:var(--mut);text-align:center;padding:34px 0;font-size:14px}
+footer a{color:var(--txt)}
+</style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="logo">🚫 Xô Ads</div>
+  <div class="lang">
+    <button id="lang-pt" class="active" aria-label="Português" title="Português">
+      <svg viewBox="0 0 34 24" aria-hidden="true"><rect width="34" height="24" fill="#009739"/><polygon points="17,2 32,12 17,22 2,12" fill="#fedd00"/><circle cx="17" cy="12" r="5.2" fill="#012169"/><path d="M12.2 10.2 Q17 13.4 21.9 11.4 L22.1 12.6 Q17 14.6 12.1 11.4 Z" fill="#fff"/></svg>
+    </button>
+    <button id="lang-en" aria-label="English" title="English">
+      <svg viewBox="0 0 34 24" aria-hidden="true"><rect width="34" height="24" fill="#fff"/><g fill="#b22234"><rect y="0" width="34" height="1.85"/><rect y="3.7" width="34" height="1.85"/><rect y="7.4" width="34" height="1.85"/><rect y="11.1" width="34" height="1.85"/><rect y="14.8" width="34" height="1.85"/><rect y="18.5" width="34" height="1.85"/><rect y="22.2" width="34" height="1.8"/></g><rect width="14" height="12.9" fill="#3c3b6e"/><g fill="#fff"><circle cx="2.3" cy="2.2" r=".8"/><circle cx="5.6" cy="2.2" r=".8"/><circle cx="8.9" cy="2.2" r=".8"/><circle cx="12" cy="2.2" r=".8"/><circle cx="3.9" cy="4.6" r=".8"/><circle cx="7.2" cy="4.6" r=".8"/><circle cx="10.5" cy="4.6" r=".8"/><circle cx="2.3" cy="7" r=".8"/><circle cx="5.6" cy="7" r=".8"/><circle cx="8.9" cy="7" r=".8"/><circle cx="12" cy="7" r=".8"/><circle cx="3.9" cy="9.4" r=".8"/><circle cx="7.2" cy="9.4" r=".8"/><circle cx="10.5" cy="9.4" r=".8"/><circle cx="2.3" cy="11.6" r=".8"/><circle cx="5.6" cy="11.6" r=".8"/><circle cx="8.9" cy="11.6" r=".8"/><circle cx="12" cy="11.6" r=".8"/></g></svg>
+    </button>
+  </div>
+</header>
+
+<div class="hero">
+  <span class="badge" data-i18n="badge">⚠️ Pré-release v1.0.2 — ainda não testado em placa real</span>
+  <h1 data-i18n="h1">Anúncio na casa inteira? Xô.</h1>
+  <p data-i18n="sub">Uma plaquinha ESP32 vira o DNS da sua rede e bloqueia anúncios e rastreadores em celular, TV, PC e apps — sem instalar nada em cada aparelho.</p>
+  <p id="pun" hidden><em>“Xô” is Portuguese for “shoo!” — as in “shoo, ads!”</em></p>
+  <div class="cta">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate" data-i18n="install">Instalar pelo navegador</button>
+      <span slot="unsupported" data-i18n="unsupported">Seu navegador não suporta a instalação — use Chrome ou Edge no computador.</span>
+      <span slot="not-allowed" data-i18n="notallowed">A instalação precisa de HTTPS e de permissão para a porta serial.</span>
+    </esp-web-install-button>
+  </div>
+  <small class="note" data-i18n="installnote">Pluga a plaquinha no USB, clica e grava pelo Chrome/Edge. Sem baixar programa.</small>
+  <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases" data-i18n="download">Baixar o kit na release</a></p>
+</div>
+
+<section>
+  <h2 data-i18n="how">Como funciona</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="s1t">1. Grava a plaquinha</h3><p data-i18n="s1">Pelo botão acima, direto do navegador (USB). ESP32-C3 Super Mini ou ESP32 clássica, detectada automaticamente.</p></div>
+    <div class="card"><h3 data-i18n="s2t">2. Conecta no Wi-Fi</h3><p data-i18n-html="s2">A plaquinha cria a rede <code>XoAds-Setup</code> (senha <code>xoads-setup</code>). Entra nela e informa seu Wi-Fi de 2,4 GHz.</p></div>
+    <div class="card"><h3 data-i18n="s3t">3. Aponta o DNS do roteador</h3><p data-i18n-html="s3">No roteador, coloca o IP da plaquinha como DNS. O painel abre em <code>xoads.local</code> e é lá que você envia a lista de bloqueio.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2 data-i18n="blocks">O que bloqueia — e o que não bloqueia</h2>
+  <div class="grid">
+    <div class="card"><h3 class="ok" data-i18n="yes">✓ Bloqueia</h3><ul>
+      <li data-i18n="y1">Anúncios em sites, em qualquer aparelho da rede</li>
+      <li data-i18n="y2">Anúncios em apps e jogos de celular</li>
+      <li data-i18n="y3">Anúncios em Smart TV</li>
+      <li data-i18n="y4">Rastreadores, inclusive os escondidos atrás de CNAME</li>
+    </ul></div>
+    <div class="card"><h3 class="no" data-i18n="no">✗ Não bloqueia</h3><ul>
+      <li data-i18n="n1">Anúncio dentro do YouTube, Instagram e Facebook — vem do mesmo domínio do conteúdo, nenhum bloqueador DNS separa isso</li>
+      <li data-i18n="n2">Anúncio que o próprio site serve do domínio dele</li>
+    </ul></div>
+  </div>
+</section>
+
+<section>
+  <h2 data-i18n="features">Recursos</h2>
+  <div class="grid">
+    <div class="card"><h3>69.234</h3><p data-i18n="f1">domínios na lista de bloqueio (OISD small), atualizável pelo painel com validação e slots A/B</p></div>
+    <div class="card"><h3>OTA</h3><p data-i18n="f2">Atualização de firmware pela web, com rollback — sem cabo depois da primeira gravação</p></div>
+    <div class="card"><h3 data-i18n="f3t">Painel web</h3><p data-i18n="f3">Estatísticas de consultas e bloqueios, pausar por 5/30 min, exceções e configuração em xoads.local</p></div>
+    <div class="card"><h3>Watchdog</h3><p data-i18n="f4">Se travar, reinicia sozinha; modo de recuperação se o Wi-Fi cair. Cache de DNS pra rede não ficar lenta</p></div>
+  </div>
+  <p data-i18n="board">Placa recomendada: ESP32-C3 Super Mini — referência de ~R$ 24,90 na Shopee BR. Qualquer ESP32 clássica com 4 MB de flash também serve.</p>
+</section>
+
+<section>
+  <h2>FAQ</h2>
+  <details><summary data-i18n="q1">Afeta o ping no LoL e em jogos?</summary><p data-i18n="a1">Não. DNS só é usado para abrir site e fazer login; a partida em si não passa por ele. Seu ping continua o mesmo.</p></details>
+  <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — o Xô Ads só responde “esse domínio não existe” para anúncio e rastreador.</p></details>
+  <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">O watchdog reinicia ela sozinho. Para garantia extra, deixe um DNS secundário de reserva configurado no roteador.</p></details>
+  <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
+  <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.0.2 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
+</section>
+
+<footer>
+  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.0.2, ainda não testada em placa real.</p>
+</footer>
+</main>
+<script>
+const T={
+pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},
+en:{title:"🚫 Xô Ads — whole-home ad blocking on an ESP32",
+badge:"⚠️ Pre-release v1.0.2 — not yet tested on real hardware",
+h1:"Ads all over the house? Shoo.",
+sub:"A tiny ESP32 board becomes your network's DNS and blocks ads and trackers on phones, TVs, PCs and apps — with nothing to install on each device.",
+install:"Install from your browser",
+unsupported:"Your browser doesn't support installing — use Chrome or Edge on a computer.",
+notallowed:"Installing needs HTTPS and permission to use the serial port.",
+installnote:"Plug the board into USB, click, and flash from Chrome/Edge. No software to download.",
+download:"Download the kit from the release",
+how:"How it works",
+s1t:"1. Flash the board",s1:"With the button above, straight from your browser (USB). ESP32-C3 Super Mini or classic ESP32, detected automatically.",
+s2t:"2. Connect it to Wi-Fi",s2:"The board creates the <code>XoAds-Setup</code> network (password <code>xoads-setup</code>). Join it and enter your 2.4 GHz Wi-Fi.",
+s3t:"3. Point your router's DNS at it",s3:"Set the board's IP as the DNS server in your router. The panel opens at <code>xoads.local</code>, where you upload the blocklist.",
+blocks:"What it blocks — and what it doesn't",
+yes:"✓ Blocks",y1:"Ads on websites, on every device on the network",y2:"Ads in mobile apps and games",y3:"Ads on Smart TVs",y4:"Trackers, including ones hiding behind CNAMEs",
+no:"✗ Doesn't block",n1:"Ads inside YouTube, Instagram and Facebook — they come from the same domain as the content, and no DNS blocker can separate that",n2:"Ads a site serves from its own domain",
+features:"Features",
+f1:"domains on the blocklist (OISD small), updatable from the panel with validation and A/B slots",
+f2:"Firmware updates over the web, with rollback — no cable after the first flash",
+f3t:"Web panel",f3:"Query and block statistics, pause for 5/30 min, exceptions and settings at xoads.local",
+f4:"If it hangs, it restarts itself; recovery mode if Wi-Fi drops. DNS cache so the network stays fast",
+board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 on Shopee Brazil. Any classic ESP32 with 4 MB of flash also works.",
+q1:"Does it affect ping in LoL and other games?",a1:"No. DNS is only used to open websites and log in; the match itself never goes through it. Your ping stays the same.",
+q2:"Do Steam, Epic and Ubisoft still work?",a2:"Normally, including full-speed downloads — Xô Ads only answers “that domain doesn't exist” for ads and trackers.",
+q3:"What if the board goes down?",a3:"The watchdog restarts it on its own. For extra safety, keep a secondary backup DNS configured in your router.",
+q4:"Do I need a PC running all the time?",a4:"No. Just the board on any USB power supply, using under 1 W.",
+q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.0.2 is a pre-release until the first hardware test. Use at your own risk.",
+foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.0.2, not yet tested on real hardware."}};
+const orig={};
+document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{const k=el.dataset.i18n||el.dataset.i18nHtml;orig[k]=el.innerHTML;});
+function setLang(l){
+  document.documentElement.lang=l==="pt"?"pt-BR":"en";
+  document.title=T[l].title;
+  document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{
+    const k=el.dataset.i18n||el.dataset.i18nHtml;
+    el.innerHTML=l==="pt"?orig[k]:(T.en[k]??orig[k]);
+  });
+  document.getElementById("pun").hidden=l==="pt";
+  document.getElementById("lang-pt").classList.toggle("active",l==="pt");
+  document.getElementById("lang-en").classList.toggle("active",l==="en");
+}
+document.getElementById("lang-pt").onclick=()=>setLang("pt");
+document.getElementById("lang-en").onclick=()=>setLang("en");
+</script>
+</body>
+</html>
