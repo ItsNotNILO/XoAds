@@ -105,10 +105,29 @@ footer a{color:var(--txt)}
 </section>
 
 <section>
+  <h2 data-i18n="dnst">DNS primário e secundário no roteador</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n="dns1t">Primário: a plaquinha</h3><p data-i18n-html="dns1">O <b>DNS primário</b> é o IP da plaquinha — é ele que bloqueia. Reserve esse IP no roteador (reserva DHCP pelo MAC) pra ele nunca mudar.</p></div>
+    <div class="card"><h3 data-i18n="dns2t">Secundário: reserva opcional</h3><p data-i18n-html="dns2">O <b>DNS secundário</b> é opcional: <code>9.9.9.9</code> (Quad9) ou <code>1.1.1.1</code> (Cloudflare). Se a plaquinha desligar ou travar, os aparelhos caem pra ele e a casa não fica “sem internet”.</p></div>
+    <div class="card"><h3 data-i18n="dns3t">O compromisso</h3><p data-i18n="dns3">Alguns aparelhos consultam o secundário mesmo com a plaquinha no ar, e parte dos anúncios pode vazar. Bloqueio máximo: secundário vazio. Nunca ficar sem internet: secundário preenchido.</p></div>
+  </div>
+  <details><summary data-i18n="dnsqt">Como configurar no roteador, passo a passo</summary>
+    <ol>
+      <li data-i18n-html="dnsstep1">Abra a página do roteador (geralmente <code>192.168.1.1</code> ou <code>192.168.0.1</code>) e faça login.</li>
+      <li data-i18n-html="dnsstep2">Ache a seção <b>LAN / DHCP</b> (às vezes dentro de Rede ou Avançado).</li>
+      <li data-i18n="dnsstep3">Reserve um IP fixo pra plaquinha (reserva DHCP pelo endereço MAC).</li>
+      <li data-i18n-html="dnsstep4">Nos campos <b>DNS primário / secundário</b> (ou DNS 1 / DNS 2): primário = IP da plaquinha; secundário = vazio, ou <code>9.9.9.9</code> / <code>1.1.1.1</code> como reserva.</li>
+      <li data-i18n="dnsstep5">Salve e renove a conexão dos aparelhos (desligue e ligue o Wi-Fi, ou reinicie) pra pegarem o DNS novo.</li>
+      <li data-i18n-html="dnsstep6">Confira no painel (<code>xoads.local</code>) se as consultas estão chegando e sendo bloqueadas.</li>
+    </ol>
+  </details>
+</section>
+
+<section>
   <h2>FAQ</h2>
   <details><summary data-i18n="q1">Afeta o ping no LoL e em jogos?</summary><p data-i18n="a1">Não. DNS só é usado para abrir site e fazer login; a partida em si não passa por ele. Seu ping continua o mesmo.</p></details>
   <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — o Xô Ads só responde “esse domínio não existe” para anúncio e rastreador.</p></details>
-  <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">O watchdog reinicia ela sozinho. Para garantia extra, deixe um DNS secundário de reserva configurado no roteador.</p></details>
+  <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">Se travar, o watchdog reinicia ela sozinho em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja a seção “DNS primário e secundário” acima.</p></details>
   <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
   <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.0 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
 </section>
@@ -145,7 +164,18 @@ f4:"If it hangs, it restarts itself; recovery mode if Wi-Fi drops. DNS cache so 
 board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 on Shopee Brazil. Any classic ESP32 with 4 MB of flash also works.",
 q1:"Does it affect ping in LoL and other games?",a1:"No. DNS is only used to open websites and log in; the match itself never goes through it. Your ping stays the same.",
 q2:"Do Steam, Epic and Ubisoft still work?",a2:"Normally, including full-speed downloads — Xô Ads only answers “that domain doesn't exist” for ads and trackers.",
-q3:"What if the board goes down?",a3:"The watchdog restarts it on its own. For extra safety, keep a secondary backup DNS configured in your router.",
+dnst:"Primary and secondary DNS in your router",
+dns1t:"Primary: the board",dns1:"The <b>primary DNS</b> is the board's IP — that's the one doing the blocking. Reserve that IP in the router (DHCP reservation by MAC) so it never changes.",
+dns2t:"Secondary: optional fallback",dns2:"The <b>secondary DNS</b> is optional: <code>9.9.9.9</code> (Quad9) or <code>1.1.1.1</code> (Cloudflare). If the board powers off or hangs, devices fall back to it and the house doesn't look \u201coffline\u201d.",
+dns3t:"The trade-off",dns3:"Some devices query the secondary even while the board is up, so part of the ads can leak through. Maximum blocking: leave the secondary empty. Never lose internet: fill it in.",
+dnsqt:"How to configure it in your router, step by step",
+dnsstep1:"Open the router's admin page (usually <code>192.168.1.1</code> or <code>192.168.0.1</code>) and log in.",
+dnsstep2:"Find the <b>LAN / DHCP</b> section (sometimes under Network or Advanced).",
+dnsstep3:"Reserve a fixed IP for the board (DHCP reservation by MAC address).",
+dnsstep4:"In the <b>Primary / Secondary DNS</b> fields (or DNS 1 / DNS 2): primary = board IP; secondary = empty, or <code>9.9.9.9</code> / <code>1.1.1.1</code> as fallback.",
+dnsstep5:"Save, then renew each device's connection (toggle Wi-Fi off/on, or restart it) so it picks up the new DNS.",
+dnsstep6:"Check the panel (<code>xoads.local</code>) to confirm queries are arriving and being blocked.",
+q3:"What if the board goes down?",a3:"If it hangs, the watchdog restarts it on its own within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See the \u201cPrimary and secondary DNS\u201d section above.",
 q4:"Do I need a PC running all the time?",a4:"No. Just the board on any USB power supply, using under 1 W.",
 q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.1.0 is a pre-release until the first hardware test. Use at your own risk.",
 foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.1.0, not yet tested on real hardware."}};

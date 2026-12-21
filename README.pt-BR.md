@@ -76,10 +76,12 @@ Outras limitações honestas:
 - App com DNS criptografado embutido (DoH próprio, "DNS privado" do
   Android) **foge** do filtro. Desative o DNS privado nos aparelhos ou
   bloqueie no roteador.
-- Se a plaquinha desligar/travar, a casa fica sem resolver nomes ("sem
-  internet") até ela voltar — é o preço de um DNS único e barato. O
-  watchdog reinicia em ~30 s se algo travar; use uma fonte USB decente e,
-  pra redundância de verdade, uma segunda plaquinha.
+- Se a plaquinha desligar/travar e ela for o **único** DNS configurado,
+  a casa fica sem resolver nomes ("sem internet") até ela voltar. O
+  watchdog reinicia em ~30 s se algo travar, e dá pra configurar um
+  **DNS secundário** opcional no roteador como reserva — veja
+  [DNS primário x secundário](#dns-primário-x-secundário) e o
+  compromisso envolvido antes de decidir.
 - Wi-Fi só **2,4 GHz** (limite do ESP32). Consumo ~0,5 W.
 
 ## Hardware
@@ -128,10 +130,44 @@ precisa hospedar arquivo nem rodar Python.
 
 ## Apontar a casa pro Xô Ads
 
-**Roteador (recomendado, cobre tudo):** página do roteador (geralmente
-`192.168.1.1` ou `192.168.0.1`) → **LAN / DHCP** → **DNS primário** = IP
-da plaquinha, **DNS secundário vazio** (ou o mesmo IP — se colocar
-`8.8.8.8`, os aparelhos fogem do filtro). Salve e reconecte os aparelhos.
+**Roteador (recomendado, cobre tudo):** coloque o IP da plaquinha como
+**DNS primário** nas configurações de DHCP do roteador, pra todos os
+aparelhos pegarem automaticamente. Colocar ou não um DNS secundário é
+escolha sua — leia o compromisso abaixo antes.
+
+### DNS primário x secundário
+
+- **DNS primário = IP da plaquinha.** É ele que faz o bloqueio.
+- **DNS secundário (opcional) = um resolvedor público**, ex. Quad9
+  `9.9.9.9` ou Cloudflare `1.1.1.1`. Ele é a rede de segurança: se a
+  plaquinha desligar ou travar, os aparelhos caem pra ele e a casa
+  continua online. Sem ele, plaquinha morta = ninguém resolve nome, e a
+  casa parece estar "sem internet" até ela voltar.
+- **O compromisso honesto:** alguns aparelhos e sistemas não tratam o
+  secundário como "só quando o primário cai" — podem consultar ele mesmo
+  com a plaquinha no ar, e aí parte dos anúncios vaza. **Quer bloqueio
+  máximo?** Deixe o secundário vazio (ou repita o IP da plaquinha).
+  **Quer nunca ficar sem internet por causa da plaquinha?** Coloque o
+  secundário e aceite algum vazamento.
+
+Passo a passo (os nomes dos campos variam um pouco por roteador, mas o
+caminho genérico é este):
+
+1. Abra a página do roteador (geralmente `192.168.1.1` ou
+   `192.168.0.1`) e faça login.
+2. Ache a seção **LAN / DHCP** (às vezes dentro de *Rede* ou
+   *Avançado*).
+3. **Reserve um IP fixo pra plaquinha** (reserva DHCP pelo endereço
+   MAC) pra o IP dela nunca mudar — a configuração de DNS aponta pra
+   esse IP.
+4. Nos campos de DNS — geralmente **DNS primário / DNS secundário** ou
+   **DNS 1 / DNS 2** — coloque primário = IP da plaquinha, e secundário
+   = vazio (bloqueio máximo) ou `9.9.9.9` / `1.1.1.1` (reserva).
+5. Salve. Depois renove a conexão de cada aparelho (desligue e ligue o
+   Wi-Fi, ou reinicie o aparelho) pra ele pegar o DNS novo.
+6. Abra o painel do Xô Ads (`http://xoads.local`) e confira se as
+   consultas estão chegando e sendo bloqueadas — é assim que você sabe
+   que os aparelhos estão usando ele de verdade.
 
 Se o roteador da operadora travar essa opção, configure por aparelho:
 
@@ -201,11 +237,13 @@ Normais, em velocidade cheia. Os downloads vêm de CDNs que não estão na
 blocklist, e o DNS só entra no começo.
 
 **E se a plaquinha cair?**
-O watchdog reinicia ela em ~30 s. Enquanto estiver fora, a resolução de
-nomes falha na casa inteira — é o preço de um DNS único. Um DNS
-secundário no roteador manteria a casa online, mas deixaria os aparelhos
-fugirem do filtro quando quisessem; por isso a recomendação é deixar
-vazio e usar uma fonte USB decente.
+Se travar, o watchdog reinicia ela em ~30 s. Se ela ficar fora (queda de
+energia, tomada desligada) e for o único DNS configurado, a resolução
+de nomes falha na casa inteira e tudo parece offline. Configurar um DNS
+secundário opcional (`9.9.9.9` ou `1.1.1.1`) no roteador mantém a casa
+online nesse caso, ao custo de alguns anúncios poderem vazar por ele no
+uso normal — veja [DNS primário x secundário](#dns-primário-x-secundário).
+De qualquer forma, use uma fonte USB decente.
 
 **Precisa de um PC ligado o tempo todo?**
 Não. Só a plaquinha numa fonte USB, ~0,5 W.

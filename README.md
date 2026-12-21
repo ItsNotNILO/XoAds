@@ -73,10 +73,12 @@ Other honest limitations:
 - Apps with built-in encrypted DNS (embedded DoH, Android "Private DNS")
   **bypass** the filter. Turn Private DNS off on devices, or block it at
   the router.
-- If the board powers off or hangs, the house loses name resolution
-  ("no internet") until it comes back — the price of a single cheap DNS.
-  The watchdog reboots it within ~30 s if something hangs; use a decent
-  USB power supply and, for real redundancy, a second board.
+- If the board powers off or hangs and it is the **only** DNS configured,
+  the house loses name resolution ("no internet") until it comes back.
+  The watchdog reboots it within ~30 s if something hangs, and you can
+  configure an optional **secondary DNS** in the router as a fallback —
+  see [Primary vs. secondary DNS](#primary-vs-secondary-dns) for the
+  trade-off before deciding.
 - Wi-Fi is **2.4 GHz only** (ESP32 limit). Power draw is ~0.5 W.
 
 ## Hardware
@@ -124,10 +126,44 @@ click **Upload blocklist from PC**. No file hosting or Python needed.
 
 ## Point your home at Xô Ads
 
-**Router (recommended, covers everything):** router page (usually
-`192.168.1.1` or `192.168.0.1`) → **LAN / DHCP** → **Primary DNS** = the
-board's IP, **secondary DNS empty** (or the same IP — if you put
-`8.8.8.8`, devices will bypass the filter). Save and reconnect devices.
+**Router (recommended, covers everything):** set the board's IP as the
+**primary DNS** in the router's DHCP settings, so every device picks it
+up automatically. Whether to also set a secondary DNS is your choice —
+read the trade-off below first.
+
+### Primary vs. secondary DNS
+
+- **Primary DNS = the board's IP.** This is the one that does the
+  blocking.
+- **Secondary DNS (optional) = a public resolver**, e.g. Quad9
+  `9.9.9.9` or Cloudflare `1.1.1.1`. It is a safety net: if the board
+  powers off or hangs, devices fall back to it and the house stays
+  online. Without it, a dead board means no name resolution — the house
+  looks like it has "no internet" until the board is back.
+- **The honest trade-off:** some devices and operating systems don't
+  treat the secondary as "only when the primary is down" — they may
+  query it even while the board is up, so part of the ads can leak
+  through. **Want maximum blocking?** Leave the secondary empty (or set
+  it to the board's IP again). **Want to never lose internet because of
+  the board?** Set a secondary and accept some leakage.
+
+Step by step (field names vary a little by router, but this is the
+generic path):
+
+1. Open the router's admin page (usually `192.168.1.1` or
+   `192.168.0.1`) and log in.
+2. Find the **LAN / DHCP** section (sometimes under *Network* or
+   *Advanced*).
+3. **Reserve a fixed IP for the board** (DHCP reservation by MAC
+   address) so its IP never changes — the DNS setting points at that IP.
+4. In the DNS fields — usually **Primary DNS / Secondary DNS** or
+   **DNS 1 / DNS 2** — set primary = board IP, and secondary = empty
+   (maximum blocking) or `9.9.9.9` / `1.1.1.1` (fallback).
+5. Save. Then renew each device's connection (toggle Wi-Fi off/on, or
+   restart the device) so it picks up the new DNS.
+6. Open the Xô Ads panel (`http://xoads.local`) and check that queries
+   are arriving and being blocked — that's how you know devices are
+   really using it.
 
 If your ISP router locks that option, set it per device:
 
@@ -196,11 +232,14 @@ Normal, full speed. Downloads come from CDNs that aren't on the blocklist,
 and DNS is only involved at the start.
 
 **What if the board goes down?**
-The watchdog reboots it within ~30 s. While it's down, name resolution
-fails house-wide — that's the trade-off of a single DNS. A secondary DNS
-in the router would keep the house online but let devices bypass the
-filter whenever they feel like it, so the recommendation is to leave it
-empty and use a decent USB power supply.
+The watchdog reboots it within ~30 s if it hangs. If it stays down
+(power cut, unplugged) and it's the only DNS configured, name
+resolution fails house-wide and everything looks offline. Configuring
+an optional secondary DNS (`9.9.9.9` or `1.1.1.1`) in the router keeps
+the house online in that case, at the cost of some ads possibly leaking
+through it during normal use — see
+[Primary vs. secondary DNS](#primary-vs-secondary-dns). Either way, use
+a decent USB power supply.
 
 **Do I need a PC running all the time?**
 No. Just the board on a USB power supply, ~0.5 W.
