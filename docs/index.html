@@ -24,6 +24,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 esp-web-install-button button,.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 30px;font-size:18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
 .btn.alt{background:var(--blue);font-size:15px;padding:11px 20px}
 small.note{color:var(--mut);display:block;margin-top:10px}
+.warn{background:#451a03;border:1px solid #b45309;color:#fde68a;border-radius:12px;padding:14px 18px;max-width:720px;margin:16px auto;text-align:left}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:18px 0}
 .card{background:var(--card);border-radius:14px;padding:18px}
 .card h3{margin-top:0}
@@ -65,6 +66,7 @@ footer a{color:var(--txt)}
     </esp-web-install-button>
   </div>
   <small class="note" data-i18n="installnote">Pluga a plaquinha no USB, clica e grava pelo Chrome/Edge. Sem baixar programa. Depois, baixe a blocklist.bin da release (botão abaixo) e envie pelo painel.</small>
+  <p class="warn" data-i18n-html="updatenote"><b>⚠️ A v1.1.1 ainda não foi publicada: este instalador grava a v1.1.0.</b> Se a sua placa já está na 1.1.0, regravar agora <b>não</b> atualiza ela. Quando a 1.1.1 sair, atualizar vai exigir regravar por aqui/USB (mudança de partição) e vai <b>apagar o Wi-Fi, a senha de administrador e a blocklist</b> — configure de novo e reenvie a blocklist depois.</p>
   <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases" data-i18n="download">Baixar o kit na release</a></p>
 </div>
 
@@ -98,12 +100,25 @@ footer a{color:var(--txt)}
   <h2 data-i18n="features">Recursos</h2>
   <div class="grid">
     <div class="card"><h3 data-i18n="f1n">69.234</h3><p data-i18n="f1">domínios na lista de bloqueio (OISD small), atualizável pelo painel com validação e slots A/B</p></div>
-    <div class="card"><h3>OTA</h3><p data-i18n="f2">Atualização de firmware pela web, com rollback — sem cabo depois da primeira gravação</p></div>
-    <div class="card"><h3 data-i18n="f3t">Painel web</h3><p data-i18n="f3">Painel bilíngue (PT/EN com bandeiras) em xoads.local: estatísticas, pausar por 5/30 min, liberar domínio em 1 clique, diagnóstico e backup da configuração</p></div>
-    <div class="card"><h3 data-i18n="f5t">Categorias</h3><p data-i18n="f5">Interruptores opcionais para adulto, apostas, redes sociais, streaming, jogos e malware/phishing — listas curadas dos domínios mais conhecidos, não bloqueio total</p></div>
+    <div class="card"><h3>OTA</h3><p data-i18n="f2">Atualização de firmware pela web, com rollback — sem cabo depois da primeira gravação. O OTA não tem assinatura criptográfica: quem tem a senha de administrador instala firmware, então proteja essa senha</p></div>
+    <div class="card"><h3 data-i18n="f3t">Painel web</h3><p data-i18n="f3">Painel bilíngue (PT/EN com bandeiras) em xoads.local: estatísticas, pausar por 5/30 min, liberar domínio em 1 clique, diagnóstico e backup da configuração. O painel é HTTP puro na rede local — nunca faça port-forward dele pra internet</p></div>
+    <div class="card"><h3 data-i18n="f5t">Categorias</h3><p data-i18n="f5">Interruptores opcionais para adulto, apostas, redes sociais, streaming, jogos e malware/phishing — listas curadas dos domínios mais conhecidos (438 entradas, 433 efetivas), não bloqueio total</p></div>
     <div class="card"><h3>Watchdog</h3><p data-i18n="f4">Se travar, reinicia sozinha; modo de recuperação se o Wi-Fi cair. Cache de DNS pra rede não ficar lenta</p></div>
   </div>
   <p data-i18n="board">Placa recomendada: ESP32-C3 Super Mini — referência de ~R$ 24,90 vista na Shopee BR em dez/2026 (preço muda). Qualquer ESP32 clássica com 4 MB de flash também serve; ESP32-S3 não é suportada.</p>
+</section>
+
+<section>
+  <h2 data-i18n="v111t">Correções da v1.1.1 (ainda não publicada)</h2>
+  <p data-i18n="v111intro">O instalador acima ainda grava a v1.1.0. Estas correções vêm na v1.1.1, quando ela for publicada:</p>
+  <ul>
+    <li data-i18n="v111a">SSID e senhas de Wi-Fi/administrador com acento em UTF-8 (ç, ã, é) funcionam.</li>
+    <li data-i18n="v111b">DoH opcional: se ele falhar, as consultas caem pra UDP comum e podem vazar em claro. A opção “DoH estrito (sem fallback)” no painel impede esse fallback.</li>
+    <li data-i18n="v111c">Lista-semente enxugada: Xiaomi/MIUI e Sentry não são mais bloqueados inteiros. Categorias: 438 entradas, 433 efetivas — cobertura curada, não total.</li>
+    <li data-i18n="v111d">O AP de recuperação fecha após um timeout e reabre com um ciclo de energia ou pelo botão.</li>
+    <li data-i18n="v111e">A atualização automática semanal da blocklist não precisa mais de 6 horas contínuas ligada pra rodar.</li>
+    <li data-i18n="v111f">Backup/config antigo com upstream privado, URL com credencial ou fragmento, listas muito longas ou registro local público pode ser recusado na importação, com mensagem indicando o campo a corrigir.</li>
+  </ul>
 </section>
 
 <section>
@@ -132,6 +147,7 @@ footer a{color:var(--txt)}
   <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">Se travar, o watchdog reinicia ela sozinho em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja a seção “DNS primário e secundário” acima.</p></details>
   <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
   <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.0 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
+  <details><summary data-i18n="q6">Como atualizo da 1.1.0 pra 1.1.1?</summary><p data-i18n="a6">Ainda não dá: a 1.1.1 não foi publicada e o instalador desta página ainda grava a 1.1.0 — regravar agora não atualiza. Quando a 1.1.1 sair, a atualização exige regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição) e apaga o Wi-Fi, a senha de administrador e a blocklist. Exporte um backup das configurações antes, configure a plaquinha de novo depois e reenvie a blocklist.</p></details>
 </section>
 
 <footer>
@@ -159,9 +175,9 @@ yes:"✓ Blocks",y1:"Ads on websites, on every device on the network",y2:"Ads in
 no:"✗ Doesn't block",n1:"Ads inside YouTube, Instagram and Facebook — they come from the same domain as the content, and no DNS blocker can separate that",n2:"Ads a site serves from its own domain",n3:"Devices using Private DNS (Android) or the router's IPv6 DNS — turn both off so they cannot bypass the filter",
 features:"Features",
 f1n:"69,234",f1:"domains on the blocklist (OISD small), updatable from the panel with validation and A/B slots",
-f2:"Firmware updates over the web, with rollback — no cable after the first flash",
-f3t:"Web panel",f3:"Bilingual panel (PT/EN with flags) at xoads.local: statistics, pause for 5/30 min, one-click domain allow, diagnostics and config backup",
-f5t:"Categories",f5:"Optional toggles for adult, gambling, social media, streaming, games and malware/phishing — curated lists of the best-known domains, not total blocking",
+f2:"Firmware updates over the web, with rollback — no cable after the first flash. OTA has no cryptographic signature: whoever holds the admin password can install firmware, so protect that password",
+f3t:"Web panel",f3:"Bilingual panel (PT/EN with flags) at xoads.local: statistics, pause for 5/30 min, one-click domain allow, diagnostics and config backup. The panel is plain HTTP on your LAN — never port-forward it to the internet",
+f5t:"Categories",f5:"Optional toggles for adult, gambling, social media, streaming, games and malware/phishing — curated lists of the best-known domains (438 entries, 433 effective), not total blocking",
 f4:"If it hangs, it restarts itself; recovery mode if Wi-Fi drops. DNS cache so the network stays fast",
 board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 seen on Shopee Brazil in Dec/2026 (prices change). Any classic ESP32 with 4 MB flash also works; ESP32-S3 is not supported.",
 q1:"Does it affect ping in LoL and other games?",a1:"No. DNS is only used to open websites and log in; the match itself never goes through it. Your ping stays the same.",
@@ -180,6 +196,16 @@ dnsstep6:"Check the panel (<code>xoads.local</code>) to confirm queries are arri
 q3:"What if the board goes down?",a3:"If it hangs, the watchdog restarts it on its own within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See the \u201cPrimary and secondary DNS\u201d section above.",
 q4:"Do I need a PC running all the time?",a4:"No. Just the board on any USB power supply, using under 1 W.",
 q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.1.0 is a pre-release until the first hardware test. Use at your own risk.",
+updatenote:"<b>⚠️ v1.1.1 is not published yet: this installer flashes v1.1.0.</b> If your board is already on 1.1.0, reflashing it now does <b>not</b> upgrade it. When 1.1.1 comes out, upgrading will require reflashing from here/USB (partition change) and will <b>erase the Wi-Fi settings, the admin password and the blocklist</b> — set it up again and re-upload the blocklist afterwards.",
+v111t:"v1.1.1 fixes (not published yet)",
+v111intro:"The installer above still flashes v1.1.0. These fixes come with v1.1.1, once it is published:",
+v111a:"SSIDs and Wi-Fi/admin passwords with UTF-8 accents (ç, ã, é) work.",
+v111b:"Optional DoH: if it fails, queries fall back to plain UDP and can leak in clear text. The \u201cStrict DoH (no fallback)\u201d panel option prevents that fallback.",
+v111c:"Trimmed seed list: Xiaomi/MIUI and Sentry are no longer blocked wholesale. Categories: 438 entries, 433 effective — curated coverage, not total.",
+v111d:"The recovery AP closes after a timeout and can be reopened with a power cycle or the button.",
+v111e:"The weekly blocklist auto-update no longer needs 6 hours of continuous uptime to run.",
+v111f:"An old backup/config with a private upstream, a URL containing credentials or a fragment, over-long lists, or a public local record may be rejected on import, with a message naming the field to fix.",
+q6:"How do I upgrade from 1.1.0 to 1.1.1?",a6:"You can't yet: 1.1.1 is not published and this page's installer still flashes 1.1.0 — reflashing now does not upgrade you. Once 1.1.1 is out, upgrading requires reflashing via the installer/USB (the partition table changed; OTA cannot move partitions) and erases the Wi-Fi settings, the admin password and the blocklist. Export a settings backup first, set the board up again afterwards, and re-upload the blocklist.",
 foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.1.0, not yet tested on real hardware."}};
 const orig={};
 document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{const k=el.dataset.i18n||el.dataset.i18nHtml;orig[k]=el.innerHTML;});

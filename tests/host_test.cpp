@@ -117,7 +117,7 @@ int main() {
   assert(xoads::compareVersion("v1.1.0", "1.0.2") > 0);
   assert(xoads::compareVersion("1.0.2", "v1.0.2") == 0);
   assert(xoads::compareVersion("v1.0.1", "1.0.2") < 0);
-  assert(xoads::compareVersion("v2.0", "1.9.9") > 0);
+  assert(xoads::compareVersion("v2.0.0", "1.9.9") > 0);
   assert(xoads::validIPv4("9.9.9.9") && !xoads::validIPv4("999.1.1.1"));
   assert(!xoads::validIPv4("example.com") && !xoads::validIPv4(""));
   assert(xoads::validHttpsUrl("https://dns.quad9.net/dns-query"));
@@ -376,7 +376,67 @@ int main() {
     fclose(fh);
     assert(app0 > 0 && app0 == app1);
     assert(app0 >= 0x160000);                    // C3 image fits with headroom
-    assert(fs >= 2L * (16 + 75000L * 8));        // two max blocklists A/B
+    // Two max blocklists A/B plus LittleFS metadata headroom.
+    assert(fs >= 2L * (16 + 72000L * 8) + 65536L);
+  }
+
+  // --- round 3: UTF-8 passwords/SSIDs (proteção123 must log in) ---
+  {
+    static xoads::JsonField f[8];
+    int n = xoads::parseFlatJson(
+        "{\"password\":\"prote\xc3\xa7\xc3\xa3o123\"}", f, 8);
+    assert(n == 1);
+    assert(strcmp(f[0].value, "prote\xc3\xa7\xc3\xa3o123") == 0);
+    // \u escape encodes to the same UTF-8 bytes.
+    n = xoads::parseFlatJson(
+        "{\"password\":\"prote\\u00e7\\u00e3o123\"}", f, 8);
+    assert(n == 1 && strcmp(f[0].value, "prote\xc3\xa7\xc3\xa3o123") == 0);
+    // Surrogate pair (emoji) round-trips.
+    n = xoads::parseFlatJson("{\"p\":\"\\ud83d\\ude00\"}", f, 8);
+    assert(n == 1 && strcmp(f[0].value, "\xf0\x9f\x98\x80") == 0);
+    // Invalid UTF-8 / overlong / lone surrogate refused.
+    assert(xoads::parseFlatJson("{\"p\":\"\xff\"}", f, 8) < 0);
+    assert(xoads::parseFlatJson("{\"p\":\"\xc0\xaf\"}", f, 8) < 0);
+    assert(xoads::parseFlatJson("{\"p\":\"\\ud83d x\"}", f, 8) < 0);
+    assert(xoads::validUtf8("prote\xc3\xa7\xc3\xa3o123", 128));
+    assert(!xoads::validUtf8("prote\xc3\xa7\xc3\xa3o123", 8));
+    assert(!xoads::validUtf8("bad\xff", 128));
+    assert(!xoads::validUtf8("ctrl\x01", 128));
+  }
+  // --- round 3: strict version (unreadable never compares equal) ---
+  {
+    int v[3];
+    assert(xoads::parseVersion("1.1.1", v) && v[0] == 1 && v[2] == 1);
+    assert(xoads::parseVersion("v1.1.1", v));
+    assert(!xoads::parseVersion("1.1", v));
+    assert(!xoads::parseVersion("abc", v));
+    assert(!xoads::parseVersion("1.1.1.1", v));
+    assert(!xoads::parseVersion("", v));
+    assert(!xoads::parseVersion("1.1.x", v));
+  }
+  // --- round 3: IPv6 embedded-private + trailing garbage ---
+  {
+    const uint8_t compat[16] = {0,0,0,0,0,0,0,0,0,0,0,0,192,168,1,1};
+    const uint8_t compatPub[16] = {0,0,0,0,0,0,0,0,0,0,0,0,93,184,216,34};
+    assert(xoads::isPrivateIPv6(compat));
+    assert(!xoads::isPrivateIPv6(compatPub));
+    uint8_t resp[512];
+    size_t rl = buildAnswer(pub4, resp);
+    assert(xoads::validResponsePacket(resp, rl));
+    resp[rl] = 0xFF;  // trailing garbage
+    assert(!xoads::validResponsePacket(resp, rl + 1));
+    assert(xoads::answerHasPrivateAddress(resp, rl + 1));  // fail closed
+  }
+  // --- round 3: 0x20 case preserved by parseNameCase ---
+  {
+    uint8_t q[512] = {0};
+    put16(q, 1); put16(q + 2, 0x0100); put16(q + 4, 1);
+    size_t qn = encodeName("WwW.ExAmPlE.cOm", q + 12, 500);
+    char nm[256];
+    assert(parseNameCase(q, 12 + qn, 12, nm, sizeof(nm)) > 0);
+    assert(strcmp(nm, "WwW.ExAmPlE.cOm") == 0);
+    assert(parseName(q, 12 + qn, 12, nm, sizeof(nm)) > 0);
+    assert(strcmp(nm, "www.example.com") == 0);
   }
 
   printf("all host tests passed\n");

@@ -19,6 +19,14 @@ Written from scratch.
 > candidate (audit fixes, not released yet); the release kit below is
 > still v1.1.0.
 >
+> **The website installer still flashes v1.1.0** until v1.1.1 is
+> published — reflashing a board that is already on 1.1.0 does **not**
+> upgrade it. When 1.1.1 is published, upgrading from 1.1.0 will
+> require reflashing via the installer/USB (partition change, see
+> below), and that reflash **erases the Wi-Fi settings, the admin
+> password and the blocklist**: you will set the board up again and
+> re-upload the blocklist afterwards.
+>
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
 ## What it does better
@@ -32,13 +40,19 @@ Written from scratch.
   partition table changed (dead coredump space moved into the app
   slots, because the C3 image had outgrown its slot), so upgrading to
   1.1.1 requires **one reflash via the browser installer/USB** — OTA
-  cannot move partitions.
+  cannot move partitions. That reflash **erases the Wi-Fi settings,
+  the admin password and the blocklist**, so plan to set the board up
+  again and re-upload the blocklist afterwards (export a settings
+  backup beforehand if you want one — it contains no passwords).
+  Until 1.1.1 is published, the website installer still flashes
+  1.1.0, so reflashing now does not upgrade a 1.1.0 board.
 - **Blocklist with A/B slots**: the binary list is validated (magic +
   CRC32 + sort order) before activation, so a power cut mid-update never
   corrupts the active list. The new list is written into the inactive
   slot (never a third temp copy), and the old slot is deleted after the
   flip, so repeated updates always fit the flash. Optional weekly
-  auto-update from a URL.
+  auto-update from a URL (in v1.1.1 it no longer needs 6 hours of
+  continuous uptime to run, so short power cycles don't starve it).
 - **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
@@ -49,7 +63,7 @@ Written from scratch.
 - **Category switches** (all off by default): 🔞 adult, 🎰 gambling
   (including Brazilian betting sites), 📱 social networks, 🎬 streaming,
   🎮 online games and 🦠 extra malware/phishing. These are curated lists
-  of the best-known domains per category (438 domains total) — strong
+  of the best-known domains per category (438 entries, 433 effective) — strong
   coverage, **not total**: a full adult list alone has tens of thousands
   of domains and cannot fit an ESP32. Adult also forces SafeSearch and
   YouTube Restricted — and only the real search/video hosts are
@@ -62,16 +76,23 @@ Written from scratch.
   rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
   **validated TLS** for DoH/update checks/blocklist downloads (pinned
   root CAs for Quad9, Cloudflare, Google, Let's Encrypt and Sectigo —
-  an unknown CA fails closed; there is no insecure fallback) and
+  an unknown CA fails closed; there is no insecure-TLS fallback) and
   **DNS-rebinding protection** (public answers pointing at private IPs
   are blocked, including SVCB/HTTPS hints; only exact-name local
   records and exact allowlist entries are exempt). Sessions expire,
   there is a logout button, and admin/Wi-Fi passwords can be changed
-  in the panel. A virgin board exposes **only the setup form** (API,
+  in the panel. In v1.1.1, SSIDs and Wi-Fi/admin passwords with UTF-8
+  accents (e.g. `ç`, `ã`, `é`) work. A virgin board exposes **only the setup form** (API,
   OTA and reset stay locked until the admin password exists, and the
   setup AP closes after 30 min). The panel is plain **HTTP on your
   LAN** — passwords travel in clear text locally, so never
   port-forward it to the internet.
+- **DNS-over-HTTPS (optional; v1.1.1 behavior)**: if DoH fails,
+  queries fall back to plain UDP so the house stays online — but that
+  fallback is **not encrypted**, so queries can leak in clear text.
+  If privacy matters more than availability, enable **"Strict DoH
+  (no fallback)"** in the panel: then a DoH failure does not fall
+  back to plain UDP.
 - **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
   "allow this domain" from recent queries, diagnostics with self-test
   (Wi-Fi signal, upstream latency, heap, last list update), settings
@@ -130,6 +151,13 @@ partitions + firmware in one file) and a ready `blocklist.bin` with
 - ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
 - Classic ESP32 (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
 
+⚠️ **This kit and the website installer are still v1.1.0.** If your
+board is already on 1.1.0, reflashing it now does **not** give you
+1.1.1. Once 1.1.1 is published, the 1.1.0 → 1.1.1 upgrade will
+require that reflash (partition change) and will erase the Wi-Fi
+settings, the admin password and the blocklist — set the board up
+again and re-upload the blocklist afterwards.
+
 Flash from the browser, nothing to install: open the
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
 in **Chrome or Edge** on a PC (Web Serial; don't count on Brave), plug the
@@ -151,8 +179,9 @@ click **Upload blocklist from PC**. No file hosting or Python needed.
    **`XoAds-Setup`** (password `xoads-setup`).
 2. Join it and open **http://192.168.4.1** (turn mobile data off if the
    page doesn't load). Pick your 2.4 GHz Wi-Fi, create the admin
-   password (8+ characters), and save. The optional static-IP/gateway
-   fields can stay empty — reserving the IP in the router (next step)
+   password (8+ characters), and save. (In v1.1.1 the SSID and the
+   Wi-Fi/admin passwords may contain UTF-8 accents.) The optional
+   static-IP/gateway fields can stay empty — reserving the IP in the router (next step)
    is the recommended path. The board reboots and joins your network.
 3. Find its IP (router client list, or `http://xoads.local`) and
    **reserve that IP in the router** (DHCP reservation) so it never
@@ -215,8 +244,9 @@ Quick test: `nslookup doubleclick.net <board-IP>` should answer
 
 ## Blocklist
 
-The firmware ships with only a small seed list (79 entries, 73
- effective after parent coverage, of the worst trackers) — the full list does **not** live inside the firmware. The kit
+The firmware ships with only a small, trimmed seed list of the worst
+trackers (in v1.1.1 Xiaomi/MIUI and Sentry are no longer blocked
+wholesale) — the full list does **not** live inside the firmware. The kit
 includes a ready `blocklist.bin` (OISD small, 69,234 domains) to upload
 from the panel. To build a fresh one on a PC:
 
@@ -224,18 +254,19 @@ from the panel. To build a fresh one on a PC:
 python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
 ```
 
-OISD small (~69k domains) fits the A/B slots of a 4 MB flash (75k cap).
+OISD small (~69k domains) fits the A/B slots of a 4 MB flash (72k cap).
 Bigger lists (AdGuard DNS Filter ~207k, HaGeZi Multi ~202k) overflow that
 cap: the builder prunes redundant subdomains and, if still over, keeps
 the most general domains — but a curated right-sized list blocks better
-than a giant truncated one. The 75k cap is a **firmware limit**: an
+than a giant truncated one. The 72k cap is a **firmware limit**: an
 8 MB board does not raise it. Upload the generated file from the
 panel, or host it at a **public HTTPS URL with a known CA** (raw
 GitHub file from your fork works; plain `http://` and self-signed
 HTTPS, e.g. a NAS certificate, are **refused** — use the panel upload
 for those), paste the URL in the
 panel (**Blocklist URL**) and click **Update blocklist now**. With the
-URL saved, it auto-updates once a week. The builder accepts hosts,
+URL saved, it auto-updates once a week (in v1.1.1, without needing
+6 hours of continuous uptime). The builder accepts hosts,
 AdGuard (`||domain^`) and plain domain lists; `--allow domain` excludes
 false positives.
 
@@ -248,18 +279,24 @@ false positives.
 
 Bilingual (🇧🇷/🇺🇸 flags, Portuguese by default): stats, pause/resume
 (5/30 min), category switches, upstreams, optional DoH with validated
-TLS, blocking mode (null IP or NXDOMAIN), SafeSearch/restricted
+TLS (plain-UDP fallback if DoH fails — queries can leak in clear
+text — or "Strict DoH (no fallback)"), blocking mode (null IP or NXDOMAIN), SafeSearch/restricted
 YouTube, anti-rebinding toggle, always-allow / always-block lists,
 local records (`nas.lan=192.168.1.10`, `*.lab.lan=...`), recent
 queries (opt-in) with one-click allow, diagnostics + self-test,
 settings backup (JSON, no passwords; import shows a summary and is
-strictly validated), new-version banner (sees pre-releases), OTA,
+strictly validated — in v1.1.1 an old backup/config with a private
+upstream, a URL containing credentials or a fragment, over-long
+lists, or a public local record may be rejected, with a message
+naming the field to fix), new-version banner (sees pre-releases), OTA,
 logout, admin/Wi-Fi password change, reboot and factory reset.
 Holding **BOOT for 5 s** (after 15 s uptime) also resets everything.
 If Wi-Fi drops, the board keeps retrying forever — a slow router
 after a power cut no longer strands the house — and after ~45 s it
 also reopens the `XoAds-Setup` network so you
-can fix it without a reset — on an already-configured board that
+can fix it without a reset (in v1.1.1 that recovery AP closes again
+after a timeout and can be reopened with a power cycle or the
+button) — on an already-configured board that
 recovery form requires the current admin password, and the panel/API
 stay locked until login (the public AP password unlocks nothing).
 Pause (5/30 min) pauses everything together: blocking, categories,
@@ -286,6 +323,16 @@ the house online in that case, at the cost of some ads possibly leaking
 through it during normal use — see
 [Primary vs. secondary DNS](#primary-vs-secondary-dns). Either way, use
 a decent USB power supply.
+
+**How do I upgrade from 1.1.0 to 1.1.1?**
+Not yet: 1.1.1 is not published, and the website installer still
+flashes 1.1.0, so reflashing now will not upgrade you. Once 1.1.1 is
+published, upgrading requires reflashing via the installer/USB (OTA
+cannot move partitions), and that erases the Wi-Fi settings, the
+admin password and the blocklist — set the board up again and
+re-upload the blocklist afterwards. Export a settings backup first;
+if importing it is refused under the stricter v1.1.1 validation, the
+message names the field to fix.
 
 **Do I need a PC running all the time?**
 No. Just the board on a USB power supply, ~0.5 W.

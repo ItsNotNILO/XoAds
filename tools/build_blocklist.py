@@ -27,7 +27,34 @@ any listed ancestor that would cover the allowed domain (with a warning;
 siblings of the allowed domain become unblocked too unless listed
 separately).
 
-The firmware accepts at most 75000 domains (BLOCKLIST_MAX_DOMAINS); a
+Rule priorities follow AdGuard: an @@ exception with $important beats a
+blocking rule with $important, which beats a plain @@ exception, which
+beats a plain blocking rule. $badfilter disables exactly the rule it
+names (same @@ marker, domain and other modifiers), nothing broader.
+--allow is the operator's own override and beats everything in the
+lists, including $important rules and the internal seed list below.
+
+Seed list: SEED_DOMAINS (kept in sync with kSeed in src/main.cpp) is
+always merged into the build as plain blocking entries, so an uploaded
+list keeps the built-in coverage and --allow / @@ can remove seed
+entries (and their subdomains) from the result. Seed-only entries are
+capped last: under --max, domains from your sources win the slots. The
+firmware also carries its own copy of the seed for use before the first
+upload; if a device still blocks a domain you --allow'ed, add it to the
+panel's always-allow list too, which wins over the firmware seed.
+
+Wildcards: "*.example.com" means subdomains only, which this suffix
+format cannot express without also blocking the apex "example.com".
+Wildcard rules are therefore skipped and counted in the report (never
+silently widened to the apex), and --allow "*.example.com" is refused.
+
+IDN: Unicode domains are converted with Python's "idna" codec, which is
+IDNA2003. In particular ß maps to "ss" (strasse.de), it does NOT become
+the IDNA2008 punycode xn--strae-oqa.de; a domain already written in
+punycode (xn--...) is kept as-is. Invalid IDN is skipped/refused with a
+clear message, never repaired into a different domain.
+
+The firmware accepts at most 72000 domains (BLOCKLIST_MAX_DOMAINS); a
 bigger flash chip does not raise that limit. Any source that fails to
 download/read aborts the build without writing output.
 """
@@ -38,6 +65,7 @@ import re
 import struct
 import sys
 import tempfile
+import unicodedata
 import urllib.request
 import zlib
 from collections import namedtuple
@@ -45,7 +73,7 @@ from collections import namedtuple
 FNV_OFFSET = 14695981039346656037
 FNV_PRIME = 1099511628211
 MASK64 = (1 << 64) - 1
-MAX_DOMAINS_LIMIT = 75000  # firmware BLOCKLIST_MAX_DOMAINS (src/config.h)
+MAX_DOMAINS_LIMIT = 72000  # firmware BLOCKLIST_MAX_DOMAINS (src/config.h)
 LABEL_RE = re.compile(r"^[a-z0-9_-]+$")
 
 # Options that do not restrict *which* DNS queries a ||domain^ rule blocks.
@@ -54,10 +82,68 @@ LABEL_RE = re.compile(r"^[a-z0-9_-]+$")
 # instead of being applied unconditionally. Unknown options are treated
 # as restrictive too: we cannot prove they are harmless.
 UNRESTRICTIVE_OPTIONS = {"important", "all"}
-# $badfilter disables the matching rule, i.e. it un-blocks the domain.
+# $badfilter disables exactly the rule it names (AdGuard: the disabled
+# rule's text must match the $badfilter rule without $badfilter), so
+# ||d^$badfilter disables ||d^ but not ||d^$important, and
+# @@||d^$badfilter disables the @@ exception instead of allowing d.
 BADFILTER = "badfilter"
 
-LineResult = namedtuple("LineResult", ["blocks", "allows", "skips"])
+# Priority tiers, highest wins (AdGuard $important semantics, plus the
+# operator's --allow above everything a list can say):
+TIER_BLOCK = 1            # ||d^ and seed entries
+TIER_ALLOW = 2            # @@||d^
+TIER_BLOCK_IMPORTANT = 3  # ||d^$important
+TIER_ALLOW_IMPORTANT = 4  # @@||d^$important
+TIER_CLI_ALLOW = 5        # --allow d
+
+# Internal seed list, merged into every build as plain blocking entries
+# (see module docstring). Keep in sync with kSeed in src/main.cpp.
+SEED_DOMAINS = (
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+    "google-analytics.com", "googletagmanager.com", "adservice.google.com",
+    "connect.facebook.net", "ads.facebook.com", "an.facebook.com",
+    "ads.twitter.com", "analytics.twitter.com", "ads.linkedin.com",
+    "amazon-adsystem.com", "adsystem.amazon.com", "scorecardresearch.com",
+    "quantserve.com", "outbrain.com", "taboola.com",
+    "criteo.com", "criteo.net", "adnxs.com",
+    "rubiconproject.com", "pubmatic.com", "openx.net",
+    "smartadserver.com", "adform.net", "advertising.com",
+    "moatads.com", "adsrvr.org", "casalemedia.com",
+    "yieldmo.com", "teads.tv", "spotxchange.com",
+    "serving-sys.com", "fls.doubleclick.net", "pagead2.googlesyndication.com",
+    "tpc.googlesyndication.com", "www.googleadservices.com",
+    "partner.googleadservices.com",
+    "app-measurement.com", "firebase-settings.crashlytics.com",
+    "settings.crashlytics.com", "e.crashlytics.com",
+    "hotjar.com", "fullstory.com",
+    "mixpanel.com", "segment.io", "amplitude.com",
+    "branch.io", "appsflyer.com", "adjust.com",
+    "kochava.com", "onesignal.com", "pushwoosh.com",
+    "clarity.ms", "bat.bing.com", "ads.microsoft.com",
+    "adservice.microsoft.com", "telemetry.microsoft.com",
+    "vortex.data.microsoft.com",
+    "samsungads.com", "smetrics.samsung.com", "ads.samsung.com",
+    "lgsmartad.com", "lgappstv.com", "robonet.lge.com",
+    "tracking.intl.miui.com", "data.mistat.xiaomi.com", "ads.tiktok.com",
+    "analytics.tiktok.com", "log.tiktokv.com",
+    "ads.pinterest.com", "ct.pinterest.com", "ads.reddit.com",
+    "events.reddit.com", "ads.snapchat.com", "tr.snapchat.com",
+)
+
+SEED_DOMAIN_SET = frozenset(SEED_DOMAINS)
+
+# One blocking or exception rule. all_flag records a literal $all so
+# $badfilter can match the exact rule text; it does not change priority.
+Rule = namedtuple("Rule", ["domain", "important", "all_flag"],
+                  defaults=[False, False])
+# A $badfilter rule naming the Rule it disables (exception=True for @@).
+Badfilter = namedtuple("Badfilter",
+                       ["domain", "exception", "important", "all_flag"],
+                       defaults=[False, False, False])
+LineResult = namedtuple("LineResult",
+                        ["blocks", "allows", "skips", "badfilters"],
+                        defaults=[(), (), (), ()])
+# blocks/allows: list[Rule]; badfilters: list[Badfilter];
 # skips: list of reason strings, counted and reported by main().
 
 
@@ -69,46 +155,116 @@ def fnv1a64(text: str) -> int:
     return h
 
 
-def normalize(raw: str):
-    """Return the canonical domain or None if `raw` is not a valid domain.
+# IDNA label separators besides "." (ideographic/fullwidth/halfwidth dot).
+_IDNA_DOTS = ".\u3002\uff0e\uff61"
 
-    Compatible with the firmware's normalizeDomain (lowercase, trailing
-    dot, leading "*.", underscores accepted), plus stricter checks a
-    blocklist entry should pass: no empty labels (".."), labels of
-    1..63 chars not starting/ending with "-", total <= 253 chars, and a
-    non-numeric TLD (rejects bare IPs). Punycode labels (xn--) are fine;
-    raw Unicode IDN labels are converted to punycode.
+
+def _valid_punycode_label(label: str) -> bool:
+    """True if an xn-- label is canonical punycode for a real IDN label.
+
+    Accepts IDNA2008 forms the IDNA2003 codec would not produce (e.g.
+    xn--fa-hia, "faß"), rejects bogus ones (xn--a decodes to a control
+    character, xn--abc- decodes to plain ASCII) instead of blocking a
+    domain that cannot exist.
+    """
+    rest = label[4:]
+    if not rest or rest.startswith("-") or rest.endswith("-"):
+        return False
+    try:
+        decoded = rest.encode("ascii").decode("punycode")
+    except (UnicodeError, ValueError):
+        return False
+    if not decoded or decoded.isascii():
+        return False
+    if decoded.startswith("-") or decoded.endswith("-"):
+        return False
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zs", "Zl", "Zp")
+           or c in " _" for c in decoded):
+        return False
+    # Canonical form only: re-encoding must reproduce the label exactly.
+    return decoded.encode("punycode").decode("ascii") == rest
+
+
+def _normalize(raw: str):
+    """Return (canonical domain, None) or (None, skip reason).
+
+    Reasons: "wildcard" (a * anywhere: subdomains-only cannot be
+    expressed without also covering the apex), "invalid-idn" (Unicode
+    domain that is not valid IDN), "invalid-domain" (anything else).
+
+    Lowercases and strips one trailing dot. Stricter than the firmware:
+    no empty labels (".."), labels of 1..63 chars not starting/ending
+    with "-", total <= 253 chars, non-numeric TLD (rejects bare IPs).
+    ASCII underscores are accepted (_dmarc.example.com); an underscore
+    inside a Unicode label is invalid IDN. Unicode labels go through
+    Python's "idna" codec (IDNA2003: münchen.de -> xn--mnchen-3ya.de,
+    straße.de -> strasse.de, ß -> ss, not IDNA2008 punycode).
+    Characters IDNA2003 nameprep would silently delete (soft hyphen,
+    ZWJ/ZWNJ, BOM, other format/control/space characters) are rejected
+    as invalid IDN instead of being turned into a different domain.
     """
     d = raw.strip().lower()
-    if d.startswith("*."):
-        d = d[2:]
-    if d.endswith("."):
+    if "*" in d:
+        return None, "wildcard"
+    if d and d[-1] in _IDNA_DOTS:
         d = d[:-1]
-    if not d or len(d) > 253:
-        return None
-    if not d.isascii():
+    if not d:
+        return None, "invalid-domain"
+    bad = "invalid-idn" if not d.isascii() else "invalid-domain"
+    raw_labels = re.split("[" + _IDNA_DOTS + "]", d)
+    labels = []
+    for label in raw_labels:
+        if not label:
+            return None, bad
+        if label.isascii():
+            if not 1 <= len(label) <= 63:
+                return None, bad
+            if label.startswith("-") or label.endswith("-"):
+                return None, bad
+            if not LABEL_RE.match(label):
+                return None, bad
+            if label.startswith("xn--") and not _valid_punycode_label(label):
+                return None, "invalid-idn"
+            labels.append(label)
+            continue
+        # Unicode (IDN) label: reject what the codec would mangle.
+        if label.startswith("-") or label.endswith("-") or "_" in label:
+            return None, "invalid-idn"
+        if unicodedata.category(label[0]) in ("Mn", "Mc", "Me"):
+            return None, "invalid-idn"  # label may not start with a mark
+        if any(unicodedata.category(c) in ("Cc", "Cf", "Zs", "Zl", "Zp")
+               for c in label):
+            return None, "invalid-idn"
         try:
-            d = d.encode("idna").decode("ascii")
+            encoded = label.encode("idna").decode("ascii")
         except (UnicodeError, ValueError):
-            return None
-        if len(d) > 253:
-            return None
-    labels = d.split(".")
+            return None, "invalid-idn"
+        if (not 1 <= len(encoded) <= 63 or encoded.startswith("-")
+                or encoded.endswith("-") or not LABEL_RE.match(encoded)):
+            return None, "invalid-idn"
+        labels.append(encoded)
     if len(labels) < 2:
-        return None
-    for label in labels:
-        if not 1 <= len(label) <= 63:
-            return None
-        if label.startswith("-") or label.endswith("-"):
-            return None
-        if not LABEL_RE.match(label):
-            return None
+        return None, bad
+    d = ".".join(labels)
+    if len(d) > 253:
+        return None, bad
     tld = labels[-1]
     if len(tld) < 2 or tld.isdigit() or not any(c.isalpha() for c in tld):
-        return None
+        return None, bad
+    if raw_labels[-1].isdigit():  # e.g. a Unicode-digit TLD, pre-punycode
+        return None, bad
     if d in ("localhost", "localhost.localdomain"):
-        return None
-    return d
+        return None, "invalid-domain"
+    return d, None
+
+
+def normalize(raw: str):
+    """Return the canonical domain or None if `raw` is not valid.
+
+    Wildcards are NOT valid here: "*.example.com" returns None rather
+    than being widened to the apex "example.com" (see _normalize).
+    """
+    return _normalize(raw)[0]
 
 
 def _parse_adguard_rule(body: str):
@@ -131,62 +287,72 @@ def _parse_adguard_rule(body: str):
 
 
 def _options_verdict(options):
-    """'apply', 'allow' ($badfilter), or 'restricted' (skip the rule)."""
+    """Return (verdict, important, all_flag).
+
+    verdict is 'apply', 'badfilter', or 'restricted' (skip the rule).
+    $important/$all do not restrict which queries match; $important
+    only raises the rule's priority tier (see TIER_* constants).
+    """
     names = []
     for opt in options:
         name = opt.split("=", 1)[0]
         if name.startswith("~"):
-            return "restricted"  # negated options always narrow the rule
+            return "restricted", False, False  # negated options narrow it
         names.append(name)
     if any(n not in UNRESTRICTIVE_OPTIONS and n != BADFILTER for n in names):
-        return "restricted"
-    return "allow" if BADFILTER in names else "apply"
+        return "restricted", False, False
+    verdict = "badfilter" if BADFILTER in names else "apply"
+    return verdict, "important" in names, "all" in names
 
 
 def parse_line(line: str) -> LineResult:
     """Parse one line of hosts/AdGuard/plain format.
 
-    Returns blocks (domains to block), allows (@@ exceptions and
-    $badfilter rules: domains that must NOT be blocked) and skip reasons
-    for rules DNS cannot honor (cosmetic, restricted options, invalid).
+    Returns blocks/allows as Rule lists (allows are @@ exceptions, with
+    their $important flag), badfilters naming the exact rule they
+    disable, and skip reasons for rules DNS cannot honor (cosmetic,
+    restricted options, wildcard, invalid domain/IDN). A wildcard such
+    as *.example.com is always a counted "wildcard" skip: it must never
+    be widened to the apex example.com.
     """
-    blocks, allows, skips = [], [], []
+    blocks, allows, skips, badfilters = [], [], [], []
     line = line.strip()
     if not line or line.startswith(("!", "[")):
-        return LineResult(blocks, allows, skips)
+        return LineResult(blocks, allows, skips, badfilters)
     if "##" in line or "#@#" in line or "#$#" in line or "#?#" in line:
-        return LineResult(blocks, allows, ["cosmetic"])
+        return LineResult(blocks, allows, ["cosmetic"], badfilters)
     if line.startswith("#"):
-        return LineResult(blocks, allows, skips)  # comment
+        return LineResult(blocks, allows, skips, badfilters)  # comment
 
     is_exception = line.startswith("@@")
     body = line[2:] if is_exception else line
     if body.startswith("||"):
         domain, options, rest = _parse_adguard_rule(body[2:])
+        if domain and "*" in domain:
+            return LineResult(blocks, allows, ["wildcard"], badfilters)
         if rest:
             # Path/port/etc. after the domain: the rule only covers part
             # of the domain, which DNS cannot express.
-            return LineResult(blocks, allows, ["restricted"])
-        verdict = _options_verdict(options)
+            return LineResult(blocks, allows, ["restricted"], badfilters)
+        verdict, important, all_flag = _options_verdict(options)
         if verdict == "restricted":
-            return LineResult(blocks, allows, ["restricted-options"])
-        d = normalize(domain) if domain else None
+            return LineResult(blocks, allows, ["restricted-options"],
+                              badfilters)
+        d, reason = _normalize(domain) if domain else (None, "invalid-domain")
         if not d:
-            return LineResult(blocks, allows, ["invalid-domain"])
-        if is_exception:
-            # @@||d^ un-blocks; @@||d^$badfilter would disable that
-            # exception, which we cannot model -> skip it, do not allow.
-            if verdict == "allow":
-                return LineResult(blocks, allows, ["restricted-options"])
-            allows.append(d)
-        elif verdict == "allow":
-            allows.append(d)  # ||d^$badfilter
+            return LineResult(blocks, allows, [reason], badfilters)
+        if verdict == "badfilter":
+            # Disables exactly the matching rule, @@ or not; it is not
+            # itself an allow (@@||d^$badfilter re-enables blocking).
+            badfilters.append(Badfilter(d, is_exception, important, all_flag))
+        elif is_exception:
+            allows.append(Rule(d, important, all_flag))
         else:
-            blocks.append(d)
-        return LineResult(blocks, allows, skips)
+            blocks.append(Rule(d, important, all_flag))
+        return LineResult(blocks, allows, skips, badfilters)
     if is_exception or body.startswith(("|", "/")):
         # @@|url, |url, /regex/ rules: not expressible at DNS level.
-        return LineResult(blocks, allows, ["unsupported"])
+        return LineResult(blocks, allows, ["unsupported"], badfilters)
 
     parts = line.split()
     try:
@@ -199,18 +365,18 @@ def parse_line(line: str) -> LineResult:
         for token in parts[1:]:
             if token.startswith("#"):
                 break
-            d = normalize(token)
+            d, reason = _normalize(token)
             if d:
-                blocks.append(d)
+                blocks.append(Rule(d))
             else:
-                skips.append("invalid-domain")
-        return LineResult(blocks, allows, skips)
-    d = normalize(parts[0])
+                skips.append(reason)
+        return LineResult(blocks, allows, skips, badfilters)
+    d, reason = _normalize(parts[0])
     if d:
-        blocks.append(d)
+        blocks.append(Rule(d))
     else:
-        skips.append("invalid-domain")
-    return LineResult(blocks, allows, skips)
+        skips.append(reason)
+    return LineResult(blocks, allows, skips, badfilters)
 
 
 def read_source(src: str) -> bytes:
@@ -247,43 +413,96 @@ def ancestors(domain: str):
     return [".".join(parts[i:]) for i in range(1, len(parts) - 1)]
 
 
-def apply_allows(blocks: set, allows: set):
-    """Remove from `blocks` everything an allow covers, and vice versa.
+def apply_allows(block_tiers: dict, allow_tiers: dict):
+    """Resolve blocks vs allows by priority tier into a suffix entry set.
 
-    An allowed domain must not be blocked, so we drop (a) entries equal
-    to or below an allow, and (b) entries above an allow, whose suffix
-    match would still block it. Returns (kept, removed_below,
-    removed_ancestors) where removed_ancestors is [(entry, allow), ...].
+    block_tiers/allow_tiers map domain -> highest TIER_* for that domain.
+    A block entry is dropped when a higher-tier allow is related to it
+    (equal, ancestor or descendant), because keeping it would block a
+    query the allow wins. Two refinements keep that from over-removing:
+
+    * An allow covered by a higher-tier block (plain @@ under a
+      $important block) never wins anywhere, so it neither drops
+      ancestor entries nor counts as effective; it is reported in
+      overridden_allows instead. That is also why "||example.com^ +
+      ||ads.example.com^$important + @@||ads.example.com^" keeps
+      example.com: the exception is already neutralized at ads.
+    * A lower-tier allow above a block (plain @@example.com over
+      ||ads.example.com^$important) drops the plain entries it beats
+      but leaves the $important subdomain entry standing.
+
+    Returns (kept, removed_below, removed_ancestors, overridden_allows):
+    removed_below are entries at/below a winning allow,
+    removed_ancestors is [(entry, allow), ...] for entries above a
+    winning allow (siblings become unblocked: suffix format has no
+    holes), overridden_allows is [(allow, covering_block), ...].
     """
-    removed_below = {d for d in blocks
-                     if d in allows or any(a in allows for a in ancestors(d))}
-    kept = blocks - removed_below
-    removed_ancestors = []
-    for allow in sorted(allows):
+    # Allows that actually win at their own domain, and those a
+    # higher-tier covering block neutralizes completely.
+    effective = {}
+    overridden_allows = []
+    for allow in sorted(allow_tiers):
+        tier = allow_tiers[allow]
+        covering = [(block_tiers[d], d)
+                    for d in [allow] + ancestors(allow) if d in block_tiers]
+        best_tier, best_block = max(
+            covering, key=lambda t: (t[0], len(t[1]), t[1]),
+            default=(0, None))
+        if best_tier > tier:
+            overridden_allows.append((allow, best_block))
+        else:
+            effective[allow] = tier
+    # For each domain, the strongest effective allow strictly below it
+    # (name tiebreak keeps warnings deterministic).
+    best_below = {}
+    for allow in sorted(effective):
         for anc in ancestors(allow):
-            if anc in kept:
-                kept.discard(anc)
-                removed_ancestors.append((anc, allow))
-    return kept, removed_below, removed_ancestors
+            current = best_below.get(anc)
+            if current is None or effective[allow] > current[0]:
+                best_below[anc] = (effective[allow], allow)
+
+    kept, removed_below, removed_ancestors = set(), set(), []
+    for domain in sorted(block_tiers):
+        tier = block_tiers[domain]
+        if any(allow_tiers.get(d, 0) > tier
+               for d in [domain] + ancestors(domain)):
+            removed_below.add(domain)
+        elif domain in best_below and best_below[domain][0] > tier:
+            removed_ancestors.append((domain, best_below[domain][1]))
+        else:
+            kept.add(domain)
+    return kept, removed_below, removed_ancestors, overridden_allows
 
 
-def prune_covered(domains: set) -> set:
-    """Drop subdomains already covered by a listed parent (suffix match)."""
+def prune_covered(domains: set, seed_only=frozenset()) -> set:
+    """Drop subdomains already covered by a listed parent (suffix match).
+
+    Source domains are considered before seed-only ones: a source
+    subdomain under a seed parent is kept alongside the seed parent, so
+    if the cap later drops the seed entry the source entry the user
+    actually listed is not lost with it. Seed subdomains under a source
+    (or seed) parent are still pruned as redundant.
+    """
     kept = set()
-    for d in sorted(domains, key=lambda x: (x.count("."), len(x), x)):
+    ordered = sorted(domains,
+                     key=lambda x: (x in seed_only, x.count("."), len(x), x))
+    for d in ordered:
         if any(a in kept for a in ancestors(d)):
             continue
         kept.add(d)
     return kept
 
 
-def cap_domains(domains: set, max_count: int):
-    """Deterministic cap: most general first, name as total tiebreak.
+def cap_domains(domains: set, max_count: int, seed_only=frozenset()):
+    """Deterministic cap: source domains before seed-only, then most
+    general first, name as total tiebreak.
 
     The sort key is a total order (names are unique), so the result does
-    not depend on source order or line order.
+    not depend on source order or line order. Seed-only entries fill
+    only the slots the sources leave free under --max.
     """
-    ordered = sorted(domains, key=lambda x: (x.count("."), len(x), x))
+    ordered = sorted(domains,
+                     key=lambda x: (x in seed_only, x.count("."), len(x), x))
     return ordered[:max_count], len(ordered) - min(len(ordered), max_count)
 
 
@@ -322,6 +541,22 @@ def write_atomic(path: str, data: bytes) -> None:
         raise
 
 
+def _report_skips(skip_counts) -> None:
+    if skip_counts:
+        detail = ", ".join(f"{k}={v}" for k, v in sorted(skip_counts.items()))
+        print(f"Skipped rules DNS cannot honor: {detail}", file=sys.stderr)
+    if skip_counts.get("wildcard"):
+        print(f"warning: {skip_counts['wildcard']} wildcard rule(s) "
+              f"skipped (e.g. *.example.com): subdomains-only cannot be "
+              f"expressed in this suffix format without also covering "
+              f"the apex, so they were ignored, NOT widened to the apex.",
+              file=sys.stderr)
+    if skip_counts.get("invalid-idn"):
+        print(f"warning: {skip_counts['invalid-idn']} invalid IDN "
+              f"domain(s) skipped; they were not converted or repaired "
+              f"into a different domain.", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("sources", nargs="+", help="list URLs or local files")
@@ -330,7 +565,10 @@ def main(argv=None) -> int:
                     help=f"cap domains, 1..{MAX_DOMAINS_LIMIT} (firmware limit "
                          f"BLOCKLIST_MAX_DOMAINS; bigger flash does not raise it)")
     ap.add_argument("--allow", action="append", default=[], metavar="DOMAIN",
-                    help="exclude DOMAIN and its subdomains; repeatable")
+                    help="exclude DOMAIN and its subdomains, including "
+                         "internal seed entries and $important rules; "
+                         "repeatable. Wildcards are refused: the suffix "
+                         "format cannot express subdomains-only")
     args = ap.parse_args(argv)
 
     if not 1 <= args.max <= MAX_DOMAINS_LIMIT:
@@ -338,16 +576,29 @@ def main(argv=None) -> int:
               f"(firmware BLOCKLIST_MAX_DOMAINS; a bigger flash chip does "
               f"not raise this limit), got {args.max}", file=sys.stderr)
         return 2
-    allows = set()
+    cli_allows = set()
     for raw in args.allow:
-        d = normalize(raw)
+        d, reason = _normalize(raw)
         if not d:
-            print(f"error: --allow {raw!r} is not a valid domain; "
-                  f"refusing to guess (typo?)", file=sys.stderr)
+            if reason == "wildcard":
+                print(f"error: --allow {raw!r} is a wildcard; refusing it "
+                      f"because this suffix format cannot express "
+                      f"subdomains-only without also allowing the apex. "
+                      f"Allow the apex domain itself if that is what you "
+                      f"mean.", file=sys.stderr)
+            elif reason == "invalid-idn":
+                print(f"error: --allow {raw!r} is not a valid IDN domain; "
+                      f"refusing to guess or convert it into a different "
+                      f"domain.", file=sys.stderr)
+            else:
+                print(f"error: --allow {raw!r} is not a valid domain; "
+                      f"refusing to guess (typo?)", file=sys.stderr)
             return 2
-        allows.add(d)
+        cli_allows.add(d)
 
-    blocks = set()
+    source_blocks = set()   # set[Rule] from the sources
+    allow_rules = set()     # set[Rule] @@ exceptions from the sources
+    badfilters = set()      # set[Badfilter]
     skip_counts = {}
     for src in args.sources:
         try:
@@ -362,24 +613,57 @@ def main(argv=None) -> int:
         found = 0
         for line in lines:
             result = parse_line(line)
-            blocks.update(result.blocks)
-            allows.update(result.allows)
-            found += len(result.blocks) + len(result.allows)
+            source_blocks.update(result.blocks)
+            allow_rules.update(result.allows)
+            badfilters.update(result.badfilters)
+            found += (len(result.blocks) + len(result.allows)
+                      + len(result.badfilters))
             for reason in result.skips:
                 skip_counts[reason] = skip_counts.get(reason, 0) + 1
         print(f"{src}: {found} domains/exceptions "
-              f"(running total {len(blocks)} block, {len(allows)} allow)")
+              f"(running total {len(source_blocks)} block rules, "
+              f"{len(allow_rules)} exception rules, "
+              f"{len(badfilters)} $badfilter rules)")
         if found == 0:
+            _report_skips(skip_counts)
             print(f"error: source {src} yielded no domains at all "
                   f"(empty or wrong format?); aborting, no output written.",
                   file=sys.stderr)
             return 1
 
-    if skip_counts:
-        detail = ", ".join(f"{k}={v}" for k, v in sorted(skip_counts.items()))
-        print(f"Skipped rules DNS cannot honor: {detail}", file=sys.stderr)
+    _report_skips(skip_counts)
 
-    blocks, removed_below, removed_ancestors = apply_allows(blocks, allows)
+    # Internal seed list: plain blocking rules merged into every build,
+    # so --allow/@@/$badfilter can remove seed entries from the result.
+    seed_blocks = {Rule(d) for d in SEED_DOMAINS}
+
+    # $badfilter disables exactly the rule it names, in the sources or
+    # the seed; a $badfilter naming no present rule changes nothing.
+    badfilter_applied = 0
+    for bf in sorted(badfilters):
+        target = Rule(bf.domain, bf.important, bf.all_flag)
+        pools = (allow_rules,) if bf.exception else (source_blocks, seed_blocks)
+        if any(target in pool for pool in pools):
+            badfilter_applied += 1
+            for pool in pools:
+                pool.discard(target)
+    if badfilters:
+        print(f"$badfilter: disabled {badfilter_applied} matching rule(s), "
+              f"{len(badfilters) - badfilter_applied} matched no rule.")
+
+    block_tiers = {}
+    for rule in source_blocks | seed_blocks:
+        tier = TIER_BLOCK_IMPORTANT if rule.important else TIER_BLOCK
+        block_tiers[rule.domain] = max(tier, block_tiers.get(rule.domain, 0))
+    allow_tiers = {}
+    for rule in allow_rules:
+        tier = TIER_ALLOW_IMPORTANT if rule.important else TIER_ALLOW
+        allow_tiers[rule.domain] = max(tier, allow_tiers.get(rule.domain, 0))
+    for d in cli_allows:  # the operator's override beats every list rule
+        allow_tiers[d] = TIER_CLI_ALLOW
+
+    kept, removed_below, removed_ancestors, overridden = apply_allows(
+        block_tiers, allow_tiers)
     if removed_below:
         print(f"Excluded {len(removed_below)} entries at/below an allowed domain.")
     for entry, allow in removed_ancestors[:20]:
@@ -390,16 +674,50 @@ def main(argv=None) -> int:
     if len(removed_ancestors) > 20:
         print(f"warning: ... and {len(removed_ancestors) - 20} more ancestor "
               f"entries removed for allowed domains.", file=sys.stderr)
+    for allow, block in overridden[:20]:
+        print(f"warning: exception {allow} is overridden by the "
+              f"$important blocking rule {block} and has no effect; use "
+              f"@@||{allow}^$important or --allow {allow} to unblock it.",
+              file=sys.stderr)
+    if len(overridden) > 20:
+        print(f"warning: ... and {len(overridden) - 20} more exceptions "
+              f"overridden by $important blocking rules.", file=sys.stderr)
 
-    pruned = prune_covered(blocks)
-    if len(pruned) < len(blocks):
-        print(f"Pruned {len(blocks) - len(pruned)} subdomains already covered "
+    seed_removed = sorted(set(SEED_DOMAINS) - kept)
+    print(f"Internal seed list: {len(SEED_DOMAINS)} domains merged in, "
+          f"{len(seed_removed)} removed by exclusions "
+          f"(--allow/@@/$badfilter).")
+    if seed_removed:
+        shown = ", ".join(seed_removed[:20])
+        more = (f", and {len(seed_removed) - 20} more"
+                if len(seed_removed) > 20 else "")
+        print(f"Seed entries removed: {shown}{more}.")
+    cli_seed_removed = sorted(
+        d for d in seed_removed
+        if any(d == a or a in ancestors(d) or d in ancestors(a)
+               for a in cli_allows))
+    if cli_seed_removed:
+        print("note: --allow removed the seed entries above from this "
+              "file; the firmware also carries a built-in seed copy, so "
+              "if the device still blocks them, add the same domain(s) "
+              "to the panel's always-allow list, which wins over the "
+              "firmware seed.")
+
+    source_domains = {rule.domain for rule in source_blocks}
+    seed_only = {d for d in kept
+                 if d in SEED_DOMAIN_SET and d not in source_domains}
+    pruned = prune_covered(kept, seed_only)
+    if len(pruned) < len(kept):
+        print(f"Pruned {len(kept) - len(pruned)} subdomains already covered "
               f"by a parent entry.")
-    domains, dropped = cap_domains(pruned, args.max)
+    domains, dropped = cap_domains(pruned, args.max, seed_only)
     if dropped:
-        print(f"Capping at {args.max}: keeping the most general domains, "
-              f"dropping {dropped}. Prefer a smaller curated list "
-              f"(e.g. OISD small).")
+        seed_dropped = len([d for d in pruned if d in seed_only]) - len(
+            [d for d in domains if d in seed_only])
+        print(f"Capping at {args.max}: keeping source domains first, then "
+              f"the most general domains, dropping {dropped} "
+              f"({seed_dropped} of them seed-only). Prefer a smaller "
+              f"curated list (e.g. OISD small).")
     if not domains:
         print("error: no domains left after exclusions; refusing to write "
               "an empty list (previous output untouched).", file=sys.stderr)

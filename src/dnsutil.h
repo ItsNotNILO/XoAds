@@ -95,7 +95,7 @@ inline bool suffixMatch(const char* domain, const char* entry) {
 // control byte inside a label previously truncated C-string handling and
 // let a LAN client poison the cache under a different name than the one
 // the upstream resolved. Compression pointers must point backwards.
-inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+inline int parseNameMode(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize, bool preserveCase) {
   size_t pos = offset, outLen = 0;
   int next = -1, jumps = 0;
   if (outSize) out[0] = 0;
@@ -116,9 +116,10 @@ inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, s
     if (pos + l > len || outLen + l + 2 > outSize || outLen + l > 253) return -1;
     if (outLen) out[outLen++] = '.';
     for (uint8_t i = 0; i < l; i++) {
-      char c = (char)tolower(pkt[pos + i]);
-      bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                c == '-' || c == '_';
+      char raw = (char)pkt[pos + i];
+      char c = preserveCase ? raw : (char)tolower((unsigned char)raw);
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_';
       if (!ok) return -1;
       out[outLen++] = c;
     }
@@ -128,6 +129,14 @@ inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, s
   return next;
 }
 
+inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+  return parseNameMode(pkt, len, offset, out, outSize, false);
+}
+// Original-case variant: 0x20 case randomization must be preserved when
+// deciding whether two queries are truly identical (coalescing).
+inline int parseNameCase(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+  return parseNameMode(pkt, len, offset, out, outSize, true);
+}
 inline int skipName(const uint8_t* pkt, size_t len, size_t offset) {
   char tmp[256];
   return parseName(pkt, len, offset, tmp, sizeof(tmp));

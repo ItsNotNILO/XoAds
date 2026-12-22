@@ -201,6 +201,11 @@ inline bool isPrivateIPv6(const uint8_t ip[16]) {
   if (headZero && ip[10] == 0xFF && ip[11] == 0xFF) return isPrivateIPv4(ip + 12);
   if (ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xFF && ip[3] == 0x9B)
     return isPrivateIPv4(ip + 12);
+  // IPv4-compatible ::a.b.c.d (deprecated) embeds the IPv4 in bytes 12..15.
+  bool headZero12 = true;
+  for (int i = 0; i < 12; i++) if (ip[i] != 0) headZero12 = false;
+  if (headZero12) return isPrivateIPv4(ip + 12);
+  if (ip[0] == 0x01 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0) return true;  // 100::/64 discard
   // 6to4 2002::/16 embeds the IPv4 in bytes 2..5.
   if (ip[0] == 0x20 && ip[1] == 0x02) return isPrivateIPv4(ip + 2);
   // Teredo 2001:0000::/32: server IPv4 in bytes 4..7.
@@ -243,7 +248,7 @@ inline bool walkResponseRRs(const uint8_t* pkt, size_t len, RrVisitor visit,
     }
     pos += 10 + rdlen;
   }
-  return true;
+  return pos == len;  // trailing garbage is malformed, fail closed
 }
 struct PrivateScan { bool found; };
 inline bool privateVisitor(uint16_t type, const uint8_t* rd, uint16_t rdlen,
@@ -342,16 +347,22 @@ inline bool validResponsePacket(const uint8_t* pkt, size_t len) {
 
 // --- version comparison ("v1.2.3" / "1.2") -------------------------------
 inline bool parseVersion(const char* s, int out[3]) {
+  // Strict x.y.z (optional v prefix): an unreadable version must never
+  // compare as "equal" (OTA anti-downgrade relies on this).
   if (!s) return false;
   if (*s == 'v' || *s == 'V') s++;
   out[0] = out[1] = out[2] = 0;
   for (int part = 0; part < 3; part++) {
-    if (*s < '0' || *s > '9') return part > 0;
-    out[part] = (int)strtol(s, (char**)&s, 10);
-    if (*s == '.') { s++; continue; }
-    break;
+    if (*s < '0' || *s > '9') return false;
+    long v = strtol(s, (char**)&s, 10);
+    if (v > 9999) return false;
+    out[part] = (int)v;
+    if (part < 2) {
+      if (*s != '.') return false;
+      s++;
+    }
   }
-  return true;
+  return *s == 0;
 }
 inline int compareVersion(const char* a, const char* b) {
   int va[3], vb[3];
@@ -594,6 +605,30 @@ inline size_t clientUdpLimit(const uint8_t* q, size_t len) {
 // rejects duplicates, nested objects/arrays, trailing garbage, bad
 // escapes and unescaped controls; unknown keys are reported to the caller
 // via the field list so it can refuse them.
+inline bool validUtf8(const char* s, size_t maxBytes) {
+  if (!s) return false;
+  size_t n = strlen(s);
+  if (n > maxBytes) return false;
+  for (size_t i = 0; i < n;) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x20 || c == 0x7F) return false;
+    if (c < 0x80) { i++; continue; }
+    int len = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 :
+              (c & 0xF8) == 0xF0 ? 4 : 0;
+    if (!len || c == 0xC0 || c == 0xC1 || c > 0xF4 || i + len > n) return false;
+    uint32_t cp = c & (0x7F >> len);
+    for (int k = 1; k < len; k++) {
+      unsigned char cc = (unsigned char)s[i + k];
+      if ((cc & 0xC0) != 0x80) return false;
+      cp = (cp << 6) | (cc & 0x3F);
+    }
+    uint32_t minCp = len == 2 ? 0x80 : len == 3 ? 0x800 : 0x10000;
+    if (cp < minCp || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+      return false;
+    i += len;
+  }
+  return true;
+}
 struct JsonField {
   char key[24];
   char value[640];   // unescaped string value ("" for non-strings)
@@ -609,50 +644,98 @@ inline int parseFlatJson(const char* s, JsonField* fields, int maxFields) {
   if (!s) return -1;
   const char* p = s;
   auto ws = [&]() { while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++; };
+  // Strings are UTF-8: SSIDs and passwords with accents (proteção123)
+  // must round-trip setup -> login. Valid UTF-8 sequences pass through
+  // byte-exact; invalid/overlong/surrogate/control bytes are refused.
+  // \u escapes are encoded to UTF-8 (with surrogate-pair support).
   auto parseString = [&](char* out, size_t outSize) -> bool {
     if (*p != '"') return false;
     p++;
     size_t n = 0;
+    auto emit = [&](unsigned char c) {
+      if (n + 1 >= outSize) return false;
+      out[n++] = (char)c;
+      return true;
+    };
+    auto emitUtf8 = [&](uint32_t cp) {
+      if (cp < 0x80) return emit((unsigned char)cp);
+      if (cp < 0x800)
+        return emit(0xC0 | (cp >> 6)) && emit(0x80 | (cp & 0x3F));
+      if (cp < 0x10000)
+        return emit(0xE0 | (cp >> 12)) && emit(0x80 | ((cp >> 6) & 0x3F)) &&
+               emit(0x80 | (cp & 0x3F));
+      return emit(0xF0 | (cp >> 18)) && emit(0x80 | ((cp >> 12) & 0x3F)) &&
+             emit(0x80 | ((cp >> 6) & 0x3F)) && emit(0x80 | (cp & 0x3F));
+    };
+    auto hex4 = [&](const char* q, unsigned& v) {
+      v = 0;
+      for (int i = 0; i < 4; i++) {
+        char h = q[i];
+        v <<= 4;
+        if (h >= '0' && h <= '9') v |= (unsigned)(h - '0');
+        else if (h >= 'a' && h <= 'f') v |= (unsigned)(h - 'a' + 10);
+        else if (h >= 'A' && h <= 'F') v |= (unsigned)(h - 'A' + 10);
+        else return false;
+      }
+      return true;
+    };
     while (*p && *p != '"') {
       unsigned char c = (unsigned char)*p;
-      if (c < 0x20) return false;
-      char decoded;
+      if (c < 0x20) return false;  // unescaped control
       if (c == '\\') {
         p++;
         switch (*p) {
-          case '"': decoded = '"'; break;
-          case '\\': decoded = '\\'; break;
-          case '/': decoded = '/'; break;
-          case 'b': decoded = '\b'; break;
-          case 'f': decoded = '\f'; break;
-          case 'n': decoded = '\n'; break;
-          case 'r': decoded = '\r'; break;
-          case 't': decoded = '\t'; break;
+          case '"': if (!emit('"')) return false; break;
+          case '\\': if (!emit('\\')) return false; break;
+          case '/': if (!emit('/')) return false; break;
+          case 'b': if (!emit('\b')) return false; break;
+          case 'f': if (!emit('\f')) return false; break;
+          case 'n': if (!emit('\n')) return false; break;
+          case 'r': if (!emit('\r')) return false; break;
+          case 't': if (!emit('\t')) return false; break;
           case 'u': {
-            unsigned v = 0;
-            for (int i = 0; i < 4; i++) {
-              char h = p[1 + i];
-              v <<= 4;
-              if (h >= '0' && h <= '9') v |= (unsigned)(h - '0');
-              else if (h >= 'a' && h <= 'f') v |= (unsigned)(h - 'a' + 10);
-              else if (h >= 'A' && h <= 'F') v |= (unsigned)(h - 'A' + 10);
-              else return false;
-            }
+            unsigned v;
+            if (!hex4(p + 1, v)) return false;
             p += 4;
-            if (v == 0 || v > 0x7F) return false;  // ASCII fields only
-            decoded = (char)v;
+            if (v >= 0xD800 && v <= 0xDBFF) {  // high surrogate
+              unsigned lo;
+              if (p[1] != '\\' || p[2] != 'u' || !hex4(p + 3, lo) ||
+                  lo < 0xDC00 || lo > 0xDFFF)
+                return false;
+              p += 6;
+              v = 0x10000 + ((v - 0xD800) << 10) + (lo - 0xDC00);
+            } else if (v >= 0xDC00 && v <= 0xDFFF) {
+              return false;  // lone low surrogate
+            }
+            if (v == 0) return false;
+            if (!emitUtf8(v)) return false;
             break;
           }
           default: return false;
         }
         p++;
-      } else {
-        if (c > 0x7F) return false;  // payloads are ASCII (domains/URLs/IPs)
-        decoded = (char)c;
+      } else if (c < 0x80) {
+        if (!emit(c)) return false;
         p++;
+      } else {
+        // Validate one UTF-8 sequence (no overlongs, no surrogates,
+        // nothing above U+10FFFF) and copy it byte-exact.
+        int len = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 :
+                  (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (!len || c == 0xC0 || c == 0xC1 || c > 0xF4) return false;
+        uint32_t cp = c & (0x7F >> len);
+        for (int i = 1; i < len; i++) {
+          unsigned char cc = (unsigned char)p[i];
+          if ((cc & 0xC0) != 0x80) return false;
+          cp = (cp << 6) | (cc & 0x3F);
+        }
+        uint32_t minCp = len == 2 ? 0x80 : len == 3 ? 0x800 : 0x10000;
+        if (cp < minCp || cp > 0x10FFFF ||
+            (cp >= 0xD800 && cp <= 0xDFFF))
+          return false;
+        for (int i = 0; i < len; i++) if (!emit((unsigned char)p[i])) return false;
+        p += len;
       }
-      if (n + 1 >= outSize) return false;
-      out[n++] = decoded;
     }
     if (*p != '"') return false;
     p++;

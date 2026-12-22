@@ -10,7 +10,7 @@
 #define DNS_PORT 53
 #define MAX_PACKET 1024                     // EDNS-friendly ceiling we forward
 #define PENDING_SLOTS 20                    // concurrent upstream queries
-#define PENDING_PER_CLIENT 4                // one client cannot hog all slots
+#define PENDING_PER_CLIENT 8                // per client (NAT households share one IP)
 #define CACHE_ENTRIES 32                    // full-response LRU (see main.cpp)
 #define CACHE_MAX_PACKET 320
 #define PENDING_MAX_PACKET 512  // larger UDP queries get TC -> TCP path
@@ -22,7 +22,7 @@
 #define MAX_HTTP_BODY 8192                  // API JSON bodies; uploads stream
 #define BLOCK_TTL 60
 #define STATS_PERSIST_MS (60UL * 60UL * 1000UL)  // NVS wear: at most 1 write/hour
-#define BLOCKLIST_MAX_DOMAINS 75000         // A/B files must both fit LittleFS
+#define BLOCKLIST_MAX_DOMAINS 72000         // two A/B files + LittleFS metadata must fit 0x130000
 
 // Default upstreams: Quad9 (malware-filtering) + Cloudflare.
 #define DEFAULT_UPSTREAM1 "9.9.9.9"

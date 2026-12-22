@@ -124,6 +124,7 @@ bool Blocklist::begin() {
   // Steady state = one copy. Drop the stale slot so the next update
   // always fits next to the active list.
   LittleFS.remove(inactivePath());
+  storageError_[0] = 0;
   return true;
 }
 
@@ -161,6 +162,7 @@ bool Blocklist::activateFile(const char* path) {
   p.putULong("blupdated", (unsigned long)time(nullptr));
   p.end();
   LittleFS.remove(oldPath);  // free the slot for the next update
+  storageError_[0] = 0;
   return true;
 }
 

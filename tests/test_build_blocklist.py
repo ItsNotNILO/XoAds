@@ -70,15 +70,20 @@ class TestFnvAndFormat(ToolTestCase):
     def test_header_crc_sorted(self):
         hashes, _, _ = self.build(
             "doubleclick.net\nexample.com\nads.example.org\n")
-        self.assertEqual(len(hashes), 3)
-        self.assertIn(bb.fnv1a64("doubleclick.net"), hashes)
+        # Source domains plus the internal seed list (pruned of the
+        # seed subdomains already covered by seed parents).
+        self.assertGreater(len(hashes), 3)
+        for domain in ["doubleclick.net", "example.com", "ads.example.org",
+                       "googlesyndication.com"]:  # seed-only entry
+            self.assertIn(bb.fnv1a64(domain), hashes)
         # read_hashes already asserted magic/count/CRC/strict sort.
 
 
 class TestNormalize(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(bb.normalize("Example.COM."), "example.com")
-        self.assertEqual(bb.normalize("*.example.com"), "example.com")
+        # Wildcards are never widened to the apex (see TestWildcard).
+        self.assertIsNone(bb.normalize("*.example.com"))
         self.assertEqual(bb.normalize("_dmarc.example.com"),
                          "_dmarc.example.com")  # firmware accepts _
         self.assertEqual(bb.normalize("xn--mnchen-3ya.de"),
@@ -98,13 +103,23 @@ class TestNormalize(unittest.TestCase):
 class TestParseLine(unittest.TestCase):
     def test_adguard_forms(self):
         self.assertEqual(bb.parse_line("||ads.example.com^").blocks,
-                         ["ads.example.com"])
+                         [bb.Rule("ads.example.com")])
         self.assertEqual(bb.parse_line("||ads.example.com^$important").blocks,
-                         ["ads.example.com"])
+                         [bb.Rule("ads.example.com", important=True)])
         self.assertEqual(bb.parse_line("@@||good.example.com^").allows,
-                         ["good.example.com"])
-        self.assertEqual(bb.parse_line("||good.example.com^$badfilter").allows,
-                         ["good.example.com"])
+                         [bb.Rule("good.example.com")])
+        self.assertEqual(
+            bb.parse_line("@@||good.example.com^$important").allows,
+            [bb.Rule("good.example.com", important=True)])
+        # $badfilter names the exact rule it disables; it is not an allow.
+        result = bb.parse_line("||good.example.com^$badfilter")
+        self.assertEqual(result.allows, [])
+        self.assertEqual(result.badfilters,
+                         [bb.Badfilter("good.example.com")])
+        result = bb.parse_line("@@||good.example.com^$important,badfilter")
+        self.assertEqual(result.badfilters,
+                         [bb.Badfilter("good.example.com", exception=True,
+                                       important=True)])
 
     def test_restricted_options_skipped(self):
         for line in ["||a.example.com^$dnstype=A",
@@ -130,10 +145,10 @@ class TestParseLine(unittest.TestCase):
     def test_hosts_and_plain(self):
         self.assertEqual(
             bb.parse_line("0.0.0.0 ads.example.com tracker.example.com # x").blocks,
-            ["ads.example.com", "tracker.example.com"])
+            [bb.Rule("ads.example.com"), bb.Rule("tracker.example.com")])
         self.assertEqual(bb.parse_line("::1 ip6-localhost").blocks, [])
         self.assertEqual(bb.parse_line("plain.example.com").blocks,
-                         ["plain.example.com"])
+                         [bb.Rule("plain.example.com")])
 
 
 class TestAllow(ToolTestCase):
@@ -155,7 +170,11 @@ class TestAllow(ToolTestCase):
         hashes, _, _ = self.build(
             "example.com\nads.example.com\ndeep.ads.example.com\nother.org\n",
             extra=["--allow", "example.com"])
-        self.assertEqual(hashes, [bb.fnv1a64("other.org")])
+        for gone in ["example.com", "ads.example.com", "deep.ads.example.com"]:
+            self.assertNotIn(bb.fnv1a64(gone), hashes)
+        self.assertIn(bb.fnv1a64("other.org"), hashes)
+        # The internal seed list is still merged in.
+        self.assertIn(bb.fnv1a64("doubleclick.net"), hashes)
 
     def test_exception_and_badfilter_in_list(self):
         hashes, _, err = self.build(
@@ -179,13 +198,293 @@ class TestAllow(ToolTestCase):
         self.assertFalse(os.path.exists(self.out))
 
 
+class TestImportant(ToolTestCase):
+    """AdGuard tiers: @@$important > ||$important > @@ > ||; --allow top."""
+
+    def test_important_block_beats_plain_exception(self):
+        hashes, _, err = self.build(
+            "||example.com^$important\n@@||example.com^\n"
+            "||keep.example.net^\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn("overridden by the $important", err)
+
+    def test_plain_exception_beats_plain_block(self):
+        hashes, _, _ = self.build(
+            "||example.com^\n@@||example.com^\n||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn(bb.fnv1a64("keep.example.net"), hashes)
+
+    def test_important_exception_beats_important_block(self):
+        hashes, _, _ = self.build(
+            "||example.com^$important\n@@||example.com^$important\n"
+            "||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_important_exception_descendant_removes_ancestor(self):
+        hashes, _, err = self.build(
+            "||example.com^\n@@||ads.example.com^$important\n"
+            "||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn("ads.example.com", err)  # ancestor-removal warning
+
+    def test_important_block_ancestor_beats_plain_exception_below(self):
+        hashes, _, err = self.build(
+            "||example.com^$important\n@@||ads.example.com^\n"
+            "||keep.example.net^\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn("ads.example.com", err)
+        self.assertIn("overridden by the $important", err)
+
+    def test_plain_exception_ancestor_keeps_important_subdomain(self):
+        hashes, _, _ = self.build(
+            "||example.com^\n||ads.example.com^$important\n"
+            "@@||example.com^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn(bb.fnv1a64("ads.example.com"), hashes)
+
+    def test_neutralized_exception_does_not_drop_ancestor(self):
+        # @@ads is already neutralized by ||ads^$important, so the plain
+        # example.com entry can stay (ads stays blocked either way).
+        hashes, _, err = self.build(
+            "||example.com^\n||ads.example.com^$important\n"
+            "@@||ads.example.com^\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn("overridden by the $important", err)
+
+    def test_important_below_plain_exception_survives(self):
+        hashes, _, _ = self.build(
+            "||example.com^\n@@||ads.example.com^\n"
+            "||deep.ads.example.com^$important\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn(bb.fnv1a64("deep.ads.example.com"), hashes)
+
+    def test_cli_allow_beats_important_block(self):
+        hashes, _, _ = self.build(
+            "||example.com^$important\n||keep.example.net^\n",
+            extra=["--allow", "example.com"])
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        hashes, _, _ = self.build(
+            "||example.com^$important\n||keep.example.net^\n",
+            extra=["--allow", "ads.example.com"])
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+
+
+class TestBadfilter(ToolTestCase):
+    """$badfilter disables exactly the rule it names, nothing broader."""
+
+    def test_plain_badfilter_does_not_disable_important(self):
+        hashes, out, _ = self.build(
+            "||example.com^$important\n||example.com^$badfilter\n"
+            "||keep.example.net^\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+        self.assertIn("1 matched no rule", out)
+
+    def test_important_badfilter_disables_important(self):
+        hashes, _, _ = self.build(
+            "||example.com^$important\n"
+            "||example.com^$important,badfilter\n||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_badfilter_disables_exception(self):
+        hashes, _, _ = self.build(
+            "||example.com^\n@@||example.com^\n"
+            "@@||example.com^$badfilter\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_badfilter_disables_important_exception(self):
+        hashes, _, _ = self.build(
+            "||example.com^$important\n@@||example.com^$important\n"
+            "@@||example.com^$important,badfilter\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_badfilter_matches_all_modifier_exactly(self):
+        hashes, _, _ = self.build(
+            "||example.com^$all\n||example.com^$badfilter\n"
+            "||keep.example.net^\n")
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+        hashes, _, _ = self.build(
+            "||example.com^$all\n||example.com^$all,badfilter\n"
+            "||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_badfilter_removes_only_the_named_variant(self):
+        hashes, _, _ = self.build(
+            "||example.com^\n||example.com^$important\n"
+            "||example.com^$badfilter\n@@||example.com^\n")
+        # Plain rule disabled, $important rule remains and wins.
+        self.assertIn(bb.fnv1a64("example.com"), hashes)
+
+    def test_badfilter_seed_entry_exactly(self):
+        # Disables the seed doubleclick.net rule; the separate seed
+        # subdomain entry fls.doubleclick.net is a different rule.
+        hashes, _, _ = self.build(
+            "||doubleclick.net^$badfilter\n||keep.example.net^\n")
+        self.assertNotIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertIn(bb.fnv1a64("fls.doubleclick.net"), hashes)
+
+
+class TestWildcard(ToolTestCase):
+    """*.example.com must never become the apex example.com."""
+
+    def test_parse_wildcard_forms_counted(self):
+        for line in ["*.example.com", "||*.example.com^",
+                     "@@||*.example.com^", "*example.com", "example.*",
+                     "||*.example.com^$important"]:
+            result = bb.parse_line(line)
+            self.assertEqual(result.blocks, [], line)
+            self.assertEqual(result.allows, [], line)
+            self.assertEqual(result.skips, ["wildcard"], line)
+        result = bb.parse_line("0.0.0.0 *.example.com ok.example.com")
+        self.assertEqual(result.blocks, [bb.Rule("ok.example.com")])
+        self.assertEqual(result.skips, ["wildcard"])
+
+    def test_wildcard_build_does_not_block_apex(self):
+        hashes, _, err = self.build(
+            "*.example.com\n@@||*.wild.example.org^\nkeep.example.net\n")
+        self.assertNotIn(bb.fnv1a64("example.com"), hashes)
+        self.assertNotIn(bb.fnv1a64("wild.example.org"), hashes)
+        self.assertIn(bb.fnv1a64("keep.example.net"), hashes)
+        self.assertIn("wildcard=2", err)
+        self.assertIn("NOT widened to the apex", err)
+
+    def test_all_wildcard_source_reports_count_before_failing(self):
+        src = self.write_source("wild.txt", "*.example.com\n*.example.org\n")
+        code, _, err = self.run_tool(["-o", self.out, src])
+        self.assertNotEqual(code, 0)
+        self.assertIn("wildcard=2", err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_allow_wildcard_is_refused(self):
+        src = self.write_source("list.txt", "keep.example.net\n")
+        code, _, err = self.run_tool(
+            ["-o", self.out, "--allow", "*.example.com", src])
+        self.assertNotEqual(code, 0)
+        self.assertIn("wildcard", err)
+        self.assertIn("apex", err)
+        self.assertFalse(os.path.exists(self.out))
+
+
+class TestSeedAllow(ToolTestCase):
+    """Seed list is internal: merged in, and --allow/@@ remove it."""
+
+    def test_seed_list_valid_and_merged(self):
+        self.assertEqual(len(bb.SEED_DOMAINS), len(set(bb.SEED_DOMAINS)))
+        for domain in bb.SEED_DOMAINS:
+            self.assertEqual(bb.normalize(domain), domain)
+        hashes, out, _ = self.build("keep.example.net\n")
+        self.assertIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertIn(bb.fnv1a64("googlesyndication.com"), hashes)
+        self.assertIn("Internal seed list:", out)
+
+    def test_allow_removes_seed_and_subdomains(self):
+        hashes, out, _ = self.build(
+            "keep.example.net\n", extra=["--allow", "doubleclick.net"])
+        self.assertNotIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertNotIn(bb.fnv1a64("fls.doubleclick.net"), hashes)
+        self.assertIn(bb.fnv1a64("googlesyndication.com"), hashes)
+        self.assertIn("Seed entries removed: doubleclick.net, "
+                      "fls.doubleclick.net", out)
+        self.assertIn("always-allow", out)  # firmware seed note
+
+    def test_allow_seed_subdomain_removes_seed_ancestor(self):
+        hashes, _, err = self.build(
+            "keep.example.net\n",
+            extra=["--allow", "fls.doubleclick.net"])
+        self.assertNotIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertNotIn(bb.fnv1a64("fls.doubleclick.net"), hashes)
+        self.assertIn("doubleclick.net", err)
+
+    def test_plain_exception_removes_seed(self):
+        hashes, _, _ = self.build(
+            "@@||doubleclick.net^\nkeep.example.net\n")
+        self.assertNotIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertNotIn(bb.fnv1a64("fls.doubleclick.net"), hashes)
+
+    def test_important_readds_seed_but_cli_allow_still_wins(self):
+        content = ("||doubleclick.net^$important\n"
+                   "@@||doubleclick.net^\nkeep.example.net\n")
+        hashes, _, _ = self.build(content)
+        self.assertIn(bb.fnv1a64("doubleclick.net"), hashes)
+        hashes, _, _ = self.build(
+            content, extra=["--allow", "doubleclick.net"])
+        self.assertNotIn(bb.fnv1a64("doubleclick.net"), hashes)
+        self.assertNotIn(bb.fnv1a64("fls.doubleclick.net"), hashes)
+
+    def test_source_subdomain_survives_seed_cap(self):
+        # fls.doubleclick.net listed by the user must not be pruned
+        # under the seed parent and then lost when the cap drops seed.
+        hashes, _, _ = self.build(
+            "fls.doubleclick.net\n", extra=["--max", "1"])
+        self.assertEqual(hashes, [bb.fnv1a64("fls.doubleclick.net")])
+
+    def test_seed_capped_last(self):
+        hashes, out, _ = self.build(
+            "keep.example.net\n", extra=["--max", "1"])
+        self.assertEqual(hashes, [bb.fnv1a64("keep.example.net")])
+        self.assertIn("seed-only", out)
+
+
+class TestIdn(ToolTestCase):
+    """Unicode IDN -> punycode via IDNA2003 codec; invalid is refused."""
+
+    def test_normalize_unicode_to_punycode(self):
+        self.assertEqual(bb.normalize("münchen.de"), "xn--mnchen-3ya.de")
+        self.assertEqual(bb.normalize("bücher.de"), "xn--bcher-kva.de")
+        # IDNA2003 (Python "idna" codec): ß -> ss, NOT IDNA2008 punycode.
+        self.assertEqual(bb.normalize("straße.de"), "strasse.de")
+        self.assertEqual(bb.normalize("faß.de"), "fass.de")
+        self.assertEqual(bb.normalize("ß.de"), "ss.de")
+        # Already-punycode IDNA2008 forms are kept as-is.
+        self.assertEqual(bb.normalize("xn--fa-hia.de"), "xn--fa-hia.de")
+        self.assertEqual(bb.normalize("💩.la"), "xn--ls8h.la")
+
+    def test_normalize_invalid_idn(self):
+        for bad in ["a\u200db.com", "\u200d.example.com", "-münchen.de",
+                    "mün_chen.de", "é" * 64 + ".com", "xn--a.de",
+                    "exam ple.münchen.de", "\u0301a.com", "example.١٢٣"]:
+            domain, reason = bb._normalize(bad)
+            self.assertIsNone(domain, bad)
+            self.assertEqual(reason, "invalid-idn", bad)
+        # The ZWJ case must not be repaired into ab.com.
+        self.assertNotEqual(bb.normalize("a\u200db.com"), "ab.com")
+
+    def test_build_and_allow_unicode(self):
+        hashes, _, _ = self.build("münchen.de\nkeep.example.net\n")
+        self.assertIn(bb.fnv1a64("xn--mnchen-3ya.de"), hashes)
+        hashes, _, _ = self.build(
+            "münchen.de\nkeep.example.net\n",
+            extra=["--allow", "münchen.de"])
+        self.assertNotIn(bb.fnv1a64("xn--mnchen-3ya.de"), hashes)
+        self.assertIn(bb.fnv1a64("keep.example.net"), hashes)
+        # ß in --allow follows the same IDNA2003 mapping (ß -> ss).
+        hashes, _, _ = self.build(
+            "strasse.de\nkeep.example.net\n",
+            extra=["--allow", "straße.de"])
+        self.assertNotIn(bb.fnv1a64("strasse.de"), hashes)
+
+    def test_invalid_idn_skipped_counted_not_transformed(self):
+        hashes, _, err = self.build("a\u200db.com\nkeep.example.net\n")
+        self.assertNotIn(bb.fnv1a64("ab.com"), hashes)
+        self.assertIn(bb.fnv1a64("keep.example.net"), hashes)
+        self.assertIn("invalid-idn=1", err)
+        self.assertIn("not converted", err)
+
+    def test_allow_invalid_idn_is_fatal(self):
+        src = self.write_source("list.txt", "keep.example.net\n")
+        code, _, err = self.run_tool(
+            ["-o", self.out, "--allow", "a\u200db.com", src])
+        self.assertNotEqual(code, 0)
+        self.assertIn("IDN", err)
+        self.assertFalse(os.path.exists(self.out))
+
+
 class TestMaxAndSources(ToolTestCase):
     def test_max_out_of_range_is_fatal(self):
         src = self.write_source("list.txt", "example.com\n")
         for bad in ["0", "-1", "75001", "100000"]:
             code, _, err = self.run_tool(["-o", self.out, "--max", bad, src])
             self.assertNotEqual(code, 0, bad)
-            self.assertIn("75000", err)
+            self.assertIn("72000", err)
             self.assertFalse(os.path.exists(self.out))
 
     def test_missing_source_is_fatal_and_writes_nothing(self):

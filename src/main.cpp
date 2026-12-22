@@ -20,6 +20,8 @@
 #include <Update.h>
 #include <esp_task_wdt.h>
 #include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <esp_wifi.h>
 #include "config.h"
 #include "dnsutil.h"
 #include "blocklist.h"
@@ -34,6 +36,7 @@ struct Config {
   String staticIp, gateway, netmask;
   String upstream1 = DEFAULT_UPSTREAM1, upstream2 = DEFAULT_UPSTREAM2;
   bool useDoH = false;
+  bool dohStrict = false;            // true: DoH failure = SERVFAIL, no UDP fallback
   String dohUrl = DEFAULT_DOH_URL;
   bool protection = true;
   uint32_t pauseUntilMs = 0;         // millis() deadline, 0 = not paused
@@ -50,6 +53,13 @@ static Preferences prefs;
 static bool setupMode = false;
 static bool recoveryAp = false;
 static String storageError;  // visible in panel status; "" = healthy
+static bool dnsRunning = false;
+static uint32_t apOpenedMs = 0;
+static uint32_t pendingRestartMs = 0;
+static bool factoryResetPending = false;  // deferred so the HTTP proxy can relay the reply
+// Version marker scanned in the OTA image stream (app_desc version is a
+// git hash in Arduino builds, so it cannot drive anti-downgrade).
+static const char kFwMarker[] = "XOADS_FW_VERSION=" FW_VERSION ";";
 
 // Config is persisted as ONE NVS blob (single putBytes) instead of 20
 // separate keys: a power cut mid-save can no longer mix a new SSID with
@@ -74,7 +84,7 @@ static bool saveConfig() {
   if (!ok) { storageError = "config field too large; not saved"; return false; }
   uint8_t flags[8] = {(uint8_t)cfg.useDoH, (uint8_t)cfg.protection, cfg.blockMode,
                       (uint8_t)cfg.safeSearch, cfg.cats, (uint8_t)cfg.rebind,
-                      (uint8_t)cfg.queryLog, 0};
+                      (uint8_t)cfg.queryLog, (uint8_t)cfg.dohStrict};
   for (int i = 0; i < 8; i++) blob += (char)flags[i];
   if (!prefs.begin("xoads", false)) {
     storageError = "NVS open failed; config not saved";
@@ -86,6 +96,7 @@ static bool saveConfig() {
     storageError = "NVS write failed; config not saved";
     return false;
   }
+  storageError = "";  // a successful save clears the visible error
   return true;
 }
 static bool blobGetStr(const uint8_t* buf, size_t len, size_t& pos, String& out) {
@@ -136,6 +147,17 @@ static void sanitizeConfig() {
     storageError = "invalid static IP config; using DHCP";
   }
 }
+static void eraseLegacyKeys() {
+  // After migration to the blob, legacy per-key values must not
+  // resurrect an old config if the blob ever corrupts or the owner
+  // downgrades via USB.
+  static const char* kLegacy[] = {"ssid","wpass","ahash","sip","gw","mask",
+      "up1","up2","doh","dohurl","prot","bmode","safes","cats","rebind",
+      "qlog","allow","block","local","blurl","salt"};
+  if (!prefs.begin("xoads", false)) return;
+  for (const char* k : kLegacy) if (prefs.isKey(k)) prefs.remove(k);
+  prefs.end();
+}
 static void loadConfig() {
   if (!prefs.begin("xoads", true)) {
     storageError = "NVS open failed; defaults in use";
@@ -167,7 +189,7 @@ static void loadConfig() {
         cfg.useDoH = buf[pos]; cfg.protection = buf[pos + 1];
         cfg.blockMode = buf[pos + 2]; cfg.safeSearch = buf[pos + 3];
         cfg.cats = buf[pos + 4]; cfg.rebind = buf[pos + 5];
-        cfg.queryLog = buf[pos + 6];
+        cfg.queryLog = buf[pos + 6]; cfg.dohStrict = buf[pos + 7];
       }
     }
     if (!loaded) storageError = "config blob corrupt; legacy/defaults in use";
@@ -196,6 +218,16 @@ static void loadConfig() {
   }
   prefs.end();
   sanitizeConfig();
+  if (loaded) {
+    eraseLegacyKeys();
+  } else if (cfg.ssid.length() || cfg.adminHash.length()) {
+    // Legacy layout: persist as blob now, then erase the old keys.
+    // (checkPassword's legacy-hash path needs "salt" until first login,
+    // so keep it when the hash is still in the old format.)
+    bool legacyHash = cfg.adminHash.length() &&
+                      !cfg.adminHash.startsWith("v2$");
+    if (saveConfig() && !legacyHash) eraseLegacyKeys();
+  }
 }
 
 // ----------------------------------------------------------------- stats ---
@@ -248,7 +280,7 @@ static const char* kSeed[] = {
   "pagead2.googlesyndication.com", "tpc.googlesyndication.com",
   "www.googleadservices.com", "partner.googleadservices.com",
   "app-measurement.com", "firebase-settings.crashlytics.com",
-  "settings.crashlytics.com", "e.crashlytics.com", "sentry.io",
+  "settings.crashlytics.com", "e.crashlytics.com",
   "hotjar.com", "fullstory.com", "mixpanel.com", "segment.io",
   "amplitude.com", "branch.io", "appsflyer.com", "adjust.com",
   "kochava.com", "onesignal.com", "pushwoosh.com", "clarity.ms",
@@ -256,7 +288,7 @@ static const char* kSeed[] = {
   "telemetry.microsoft.com", "vortex.data.microsoft.com",
   "samsungads.com", "smetrics.samsung.com", "ads.samsung.com",
   "lgsmartad.com", "lgappstv.com", "robonet.lge.com",
-  "miui.com", "xiaomi.com", "tracking.intl.miui.com",
+  "tracking.intl.miui.com", "data.mistat.xiaomi.com",
   "ads.tiktok.com", "analytics.tiktok.com", "log.tiktokv.com",
   "ads.pinterest.com", "ct.pinterest.com", "ads.reddit.com",
   "events.reddit.com", "ads.snapchat.com", "tr.snapchat.com",
@@ -317,7 +349,8 @@ static bool protectionActive() {
 
 // ----------------------------------------------------------------- cache ---
 struct CacheEntry {
-  uint64_t key = 0;
+  uint64_t key = 0, key2 = 0;  // second hash: a 64-bit collision alone
+                               // must not serve another name's answer
   uint32_t expiryMs = 0, storedMs = 0, lastUseMs = 0;
   uint16_t len = 0;
   uint8_t data[CACHE_MAX_PACKET];
@@ -333,8 +366,11 @@ static uint64_t cacheKey(const char* qname, uint16_t qtype, uint16_t qclass,
          (uint64_t(flags & 0x0010) << 16) ^ (dnssecOk ? 0xD05ECULL : 0) ^
          0x9E3779B97F4A7C15ULL;
 }
+static uint64_t cacheKey2(const char* qname) {
+  return fnv1a64(qname) ^ 0xC70F6907ULL;
+}
 static void cacheClear() {
-  for (auto& e : cache) { e.key = 0; e.len = 0; }
+  for (auto& e : cache) { e.key = 0; e.key2 = 0; e.len = 0; }
 }
 // Walk answer/authority/additional RRs; optionally age TTLs, return min TTL.
 static uint32_t gSoaTtl = 0;  // set by walkRRs for negative caching
@@ -360,17 +396,20 @@ static uint32_t walkRRs(uint8_t* pkt, size_t len, uint32_t ageSec, bool applyAge
     if (type != 41) {  // not OPT
       if (ttl < minTtl) minTtl = ttl;
       if (applyAge) put32(pkt + pos + 4, ttl > ageSec ? ttl - ageSec : 0);
-      if (type == 6 && rdlen >= 22)  // SOA: last field = negative TTL
-        gSoaTtl = get32(pkt + pos + 10 + rdlen - 4);
+      if (type == 6 && rdlen >= 22) {  // SOA negative TTL = min(TTL, MINIMUM)
+        uint32_t minimum = get32(pkt + pos + 10 + rdlen - 4);
+        gSoaTtl = ttl < minimum ? ttl : minimum;
+      }
     }
     pos += 10 + rdlen;
   }
   return minTtl == 0xFFFFFFFF ? 0 : minTtl;
 }
-static bool cacheGet(uint64_t key, uint16_t clientId, uint8_t* out, size_t& outLen) {
+static bool cacheGet(uint64_t key, uint64_t key2, uint16_t clientId,
+                     uint8_t* out, size_t& outLen) {
   uint32_t now = millis();
   for (auto& e : cache) {
-    if (e.key != key || !e.len) continue;
+    if (e.key != key || e.key2 != key2 || !e.len) continue;
     if ((int32_t)(now - e.expiryMs) >= 0) { e.len = 0; e.key = 0; return false; }
     memcpy(out, e.data, e.len);
     outLen = e.len;
@@ -381,7 +420,7 @@ static bool cacheGet(uint64_t key, uint16_t clientId, uint8_t* out, size_t& outL
   }
   return false;
 }
-static void cachePut(uint64_t key, const uint8_t* pkt, size_t len) {
+static void cachePut(uint64_t key, uint64_t key2, const uint8_t* pkt, size_t len) {
   if (len > CACHE_MAX_PACKET || len < 12) return;
   uint8_t tmp[CACHE_MAX_PACKET];
   memcpy(tmp, pkt, len);
@@ -393,13 +432,13 @@ static void cachePut(uint64_t key, const uint8_t* pkt, size_t len) {
   // Exact key first (a hole before the existing entry must not create a
   // duplicate that keeps serving the stale copy), then empty, then LRU.
   CacheEntry* victim = nullptr;
-  for (auto& e : cache) if (e.key == key && e.len) { victim = &e; break; }
+  for (auto& e : cache) if (e.key == key && e.key2 == key2 && e.len) { victim = &e; break; }
   if (!victim) for (auto& e : cache) if (!e.len) { victim = &e; break; }
   if (!victim) {
     victim = &cache[0];
     for (auto& e : cache) if (e.lastUseMs < victim->lastUseMs) victim = &e;
   }
-  victim->key = key;
+  victim->key = key; victim->key2 = key2;
   victim->len = len;
   victim->storedMs = victim->lastUseMs = millis();
   victim->expiryMs = victim->storedMs + ttl * 1000UL;
@@ -496,8 +535,12 @@ static bool localRecordIp(const char* qname, IPAddress& ip, bool* exact = nullpt
 // .local, .home, .internal, .intranet, .corp.
 static bool isInternalName(const char* qname) {
   if (!strchr(qname, '.')) return true;
+  // .in-addr.arpa/.ip6.arpa are reverse lookups (LAN PTR must not leak);
+  // other .arpa names are public and forwarded normally.
   static const char* kSuffixes[] = {".lan", ".local", ".home", ".internal",
-                                    ".intranet", ".corp", ".arpa"};
+                                    ".intranet", ".corp", ".localhost",
+                                    ".onion", ".test", ".invalid",
+                                    ".in-addr.arpa", ".ip6.arpa"};
   size_t dl = strlen(qname);
   for (const char* suf : kSuffixes) {
     size_t sl = strlen(suf);
@@ -538,11 +581,18 @@ struct Pending {
   IPAddress client; uint16_t clientPort = 0, clientId = 0, upstreamId = 0;
   uint32_t sentMs = 0; uint8_t tries = 0;
   uint16_t qlen = 0; uint8_t query[PENDING_MAX_PACKET];
-  char qname[128]; uint16_t qtype = 0, qclass = 1, qflags = 0;
+  char qname[128]; char qnameCase[128];
+  uint16_t qtype = 0, qclass = 1, qflags = 0;
+  uint16_t udpLimit = 512;
   bool dnssecOk = false, hasEcs = false;
   Waiter waiters[3];  // coalesced identical queries from other clients
 };
 static Pending pending[PENDING_SLOTS];
+static bool inSyncForward = false;  // recursion guard for DNS polling
+static void pollDnsUdp();
+static void pollUpstream();
+static void pollPendingTimeouts();
+static void pollDnsTcp();
 
 static bool isLanIp(IPAddress ip) {
   // RFC1918 + loopback + link-local. CGNAT (100.64/10) is ISP space, not
@@ -553,22 +603,33 @@ static bool isLanIp(IPAddress ip) {
 // Token-bucket rate limits: per client + a global ceiling so rotating
 // spoofed source IPs cannot bypass the per-client cap or amplify.
 static xoads::TokenBucket rateBuckets[64];
+static xoads::TokenBucket tcpBuckets[32];  // TCP must not drain the UDP saldo
 static xoads::TokenBucket globalBucket;
-static bool rateOk(IPAddress ip, uint32_t ratePerSec = RATE_LIMIT_QPS) {
-  uint32_t now = millis();
-  if (!xoads::bucketAllow(globalBucket, now, RATE_LIMIT_GLOBAL_QPS)) return false;
-  uint32_t key = (uint32_t)ip;
+static xoads::TokenBucket* bucketSlot(xoads::TokenBucket* table, int n,
+                                      uint32_t key) {
   xoads::TokenBucket* slot = nullptr;
-  for (auto& b : rateBuckets) if (b.ip == key) { slot = &b; break; }
-  if (!slot) {
-    slot = &rateBuckets[0];
-    for (auto& b : rateBuckets) {
-      if (b.ip == 0) { slot = &b; break; }
-      if (b.lastUseMs < slot->lastUseMs) slot = &b;  // evict least recent
-    }
-    slot->ip = key; slot->tokensMilli = 0; slot->lastMs = 0;
+  for (int i = 0; i < n; i++) if (table[i].ip == key) return &table[i];
+  slot = &table[0];
+  for (int i = 0; i < n; i++) {
+    if (table[i].ip == 0) { slot = &table[i]; break; }
+    if (table[i].lastUseMs < slot->lastUseMs) slot = &table[i];
   }
-  return xoads::bucketAllow(*slot, now, ratePerSec);
+  slot->ip = key; slot->tokensMilli = 0; slot->lastMs = 0;
+  return slot;
+}
+static bool rateOk(IPAddress ip, uint32_t ratePerSec = RATE_LIMIT_QPS,
+                   bool tcp = false) {
+  uint32_t now = millis();
+  xoads::TokenBucket* slot = tcp ? bucketSlot(tcpBuckets, 32, (uint32_t)ip)
+                                 : bucketSlot(rateBuckets, 64, (uint32_t)ip);
+  // Per-client first (peek on a copy): a denied client must not consume
+  // the global budget, and the global cap still stops spoof rotation.
+  xoads::TokenBucket probe = *slot;
+  if (!xoads::bucketAllow(probe, now, ratePerSec)) return false;
+  if (!xoads::bucketAllow(globalBucket, now, RATE_LIMIT_GLOBAL_QPS))
+    return false;
+  *slot = probe;
+  return true;
 }
 
 static void sendUdp(IPAddress ip, uint16_t port, const uint8_t* pkt, size_t len) {
@@ -603,7 +664,7 @@ static size_t forwardDoH(const uint8_t* q, size_t qlen, uint8_t* out, size_t out
   if (!http.begin(client, cfg.dohUrl)) return 0;
   http.addHeader("Content-Type", "application/dns-message");
   http.addHeader("Accept", "application/dns-message");
-  http.setTimeout(1500);
+  http.setTimeout(1200);  // bounded stall; strict mode decides fallback
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   int code = http.POST((uint8_t*)q, qlen);
   size_t n = 0;
@@ -638,6 +699,7 @@ static bool queryEdns(const uint8_t* q, size_t len, bool* dnssecOk, bool* hasEcs
   pos = (size_t)n + 4;
   uint32_t total = (uint32_t)get16(q + 6) + get16(q + 8) + get16(q + 10);
   if (get16(q + 6) || get16(q + 8)) return false;  // answers in a query
+  if (total > 1) return false;  // at most one OPT, nothing else
   for (uint32_t i = 0; i < total; i++) {
     int m = skipName(q, len, pos);
     if (m < 0 || (size_t)m + 10 > len) return false;
@@ -645,6 +707,7 @@ static bool queryEdns(const uint8_t* q, size_t len, bool* dnssecOk, bool* hasEcs
     uint16_t type = get16(q + pos), rdlen = get16(q + pos + 8);
     if (pos + 10 + rdlen > len) return false;
     if (type != 41) return false;  // only OPT belongs in a query
+    if (((get32(q + pos + 4) >> 16) & 0xFF) != 0) return false;  // EDNS v0 only
     *dnssecOk = (get32(q + pos + 4) & 0x8000) != 0;
     size_t opt = pos + 10, limit = opt + rdlen;
     while (opt + 4 <= limit) {
@@ -653,9 +716,10 @@ static bool queryEdns(const uint8_t* q, size_t len, bool* dnssecOk, bool* hasEcs
       if (code == 8) *hasEcs = true;  // EDNS Client Subnet
       opt += 4 + olen;
     }
+    if (opt != limit) return false;  // dangling option bytes
     pos += 10 + rdlen;
   }
-  return true;
+  return pos == len;  // no trailing garbage in the query either
 }
 
 // Synchronous TCP forwarding with failover to the secondary upstream.
@@ -666,12 +730,16 @@ static int forwardTcpSync(const uint8_t* q, size_t qlen, uint8_t* out,
     IPAddress up;
     if (!up.fromString(attempt ? cfg.upstream2 : cfg.upstream1)) continue;
     WiFiClient c;
-    c.setTimeout(2);
+    c.setTimeout(1);
     if (!c.connect(up, 53)) continue;
     uint8_t lenBuf[2] = {(uint8_t)(qlen >> 8), (uint8_t)qlen};
     c.write(lenBuf, 2); c.write(q, qlen);
-    uint32_t deadline = millis() + 2000;
-    while (c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(2);
+    uint32_t deadline = millis() + 900;
+    while (c.available() < 2 && (int32_t)(millis() - deadline) < 0) {
+      // Keep UDP DNS alive while waiting on the TCP upstream.
+      pollDnsUdp(); pollUpstream(); pollPendingTimeouts();
+      delay(1);
+    }
     if (c.available() < 2) { c.stop(); continue; }
     size_t rlen = (c.read() << 8) | c.read();
     if (rlen < 12 || rlen > outSize) { c.stop(); continue; }
@@ -692,8 +760,9 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
   uint16_t qflags = qlen >= 12 ? get16(q + 2) : 0;
   if (qlen < 12 || (qflags & 0x8000) || (qflags & 0x7800) || get16(q + 4) != 1)
     return -1;  // not a standard query
-  char qname[256];
+  char qname[256], qnameCase[256];
   int qend = parseName(q, qlen, 12, qname, sizeof(qname));
+  parseNameCase(q, qlen, 12, qnameCase, sizeof(qnameCase));
   if (qend < 0 || (size_t)qend + 4 > qlen) return -1;
   uint16_t qtype = get16(q + qend), qclass = get16(q + qend + 2);
   if (qclass != 1) return buildResponse(q, qlen, out, outSize, 5, nullptr, 0, 0, 0);
@@ -732,20 +801,21 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     }
   }
   uint64_t key = cacheKey(qname, qtype, qclass, qflags, dnssecOk);
+  uint64_t key2 = cacheKey2(qname);
   size_t cachedLen = 0;
-  if (!hasEcs && cacheGet(key, clientId, out, cachedLen)) {
+  if (!hasEcs && cacheGet(key, key2, clientId, out, cachedLen)) {
     if (answerIsBad(out, cachedLen, qname)) {
       stats.blocked++;
+      logQuery(qname, client, true);  // cloaking/rebinding counts as blocked
       return blockedResponse(q, qlen, qtype, out, outSize);
     }
     stats.cached++;
     logQuery(qname, client, false);
     return (int)cachedLen;
   }
-  logQuery(qname, client, false);
   stats.forwarded++;
 
-  if (cfg.useDoH) {
+  if (cfg.useDoH && !inSyncForward) {
     size_t n = forwardDoH(q, qlen, out, outSize);
     if (n > outSize)
       return tcp ? buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0)
@@ -758,37 +828,70 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
         return truncatedResponse(q, qlen, out, outSize);
       if (answerIsBad(out, n, qname)) {
         stats.blocked++;
+        logQuery(qname, client, true);
         return blockedResponse(q, qlen, qtype, out, outSize);
       }
-      if (!hasEcs) cachePut(key, out, n);
+      if (!hasEcs) cachePut(key, key2, out, n);
+      logQuery(qname, client, false);
       return (int)n;
     }
+    if (cfg.dohStrict) {
+      // Privacy-first: never leak the query over plain UDP.
+      stats.servfail++;
+      logQuery(qname, client, false);
+      return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
+    }
     // DoH failed (TLS/NTP/provider): fall back to UDP upstreams rather
-    // than taking the house offline. Noted in the READMEs.
+    // than taking the house offline. Documented; strict mode disables.
     Serial.println("DoH falhou; usando upstream UDP nesta consulta.");
   }
   if (tcp) {
+    inSyncForward = true;
     int n = forwardTcpSync(q, qlen, out, outSize, clientId, qname, qtype, qclass);
+    inSyncForward = false;
     if (n >= 12) {
       if (answerIsBad(out, n, qname)) {
         stats.blocked++;
+        logQuery(qname, client, true);
         return blockedResponse(q, qlen, qtype, out, outSize);
       }
-      if (!hasEcs) cachePut(key, out, n);
+      if (!hasEcs) cachePut(key, key2, out, n);
+      logQuery(qname, client, false);
       return n;
     }
     stats.servfail++;
+    logQuery(qname, client, false);
     return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
   }
   if (qlen > PENDING_MAX_PACKET || strlen(qname) >= sizeof(Pending::qname))
     return truncatedResponse(q, qlen, out, outSize);  // retry over TCP
   // Coalesce identical in-flight queries; cap slots per client so one
   // noisy/broken device cannot starve the house.
+  uint16_t udpLimit = (uint16_t)xoads::clientUdpLimit(q, qlen);
   int mine = 0;
   for (auto& p : pending) {
     if (!p.active) continue;
     if (p.client == client) mine++;
-    if (p.qtype == qtype && p.qclass == qclass && strcmp(p.qname, qname) == 0) {
+    for (auto& w : p.waiters) if (w.used && w.client == client) mine++;
+  }
+  if (mine >= PENDING_PER_CLIENT) {
+    // Fast SERVFAIL beats a silent drop (client retries immediately
+    // instead of waiting out its timeout behind a NAT-shared IP).
+    stats.servfail++;
+    return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
+  }
+  for (auto& p : pending) {
+    if (!p.active) continue;
+    // Coalesce only truly identical queries: CD/DO/ECS/EDNS limit and
+    // 0x20 case must all match, or the waiter gets a wrong-flavored
+    // answer (validation downgrade, shared ECS localization, >512 B
+    // without TC, broken case randomization).
+    if (p.qtype == qtype && p.qclass == qclass &&
+        strcmp(p.qname, qname) == 0 &&
+        strcmp(p.qnameCase, qnameCase) == 0 &&
+        (p.qflags & 0x0010) == (qflags & 0x0010) &&
+        p.dnssecOk == dnssecOk && p.hasEcs == hasEcs &&
+        p.udpLimit == udpLimit) {
       for (auto& w : p.waiters) {
         if (!w.used) {
           w.used = true; w.client = client; w.port = clientPort; w.id = clientId;
@@ -797,7 +900,6 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
       }
     }
   }
-  if (mine >= PENDING_PER_CLIENT) { stats.dropped++; return -1; }
   for (auto& p : pending) {
     if (p.active) continue;
     p.active = true;
@@ -807,14 +909,17 @@ static int handleQuery(uint8_t* q, size_t qlen, IPAddress client, uint16_t clien
     p.qlen = qlen;
     memcpy(p.query, q, p.qlen);
     strncpy(p.qname, qname, sizeof(p.qname) - 1); p.qname[sizeof(p.qname) - 1] = 0;
+    strncpy(p.qnameCase, qnameCase, sizeof(p.qnameCase) - 1);
+    p.qnameCase[sizeof(p.qnameCase) - 1] = 0;
     p.qtype = qtype; p.qclass = qclass; p.qflags = qflags;
+    p.udpLimit = udpLimit;
     p.dnssecOk = dnssecOk; p.hasEcs = hasEcs;
     for (auto& w : p.waiters) w.used = false;
     if (!forwardUdp(p, cfg.upstream1)) forwardUdp(p, cfg.upstream2);
     return 0;
   }
-  stats.dropped++;
-  return -1;
+  stats.servfail++;
+  return buildResponse(q, qlen, out, outSize, 2, nullptr, 0, 0, 0);
 }
 
 static void answerPending(Pending& p, const uint8_t* pkt, size_t len, bool isSynth) {
@@ -858,12 +963,15 @@ static void pollUpstream() {
     }
     if (answerIsBad(buf, len, p.qname)) {
       stats.blocked++;
+      logQuery(p.qname, p.client, true);
       size_t n = blockedResponse(p.query, p.qlen, p.qtype, out, sizeof(out));
       if (n) answerPending(p, out, n, true);
       return;
     }
+    logQuery(p.qname, p.client, false);
     if (!p.hasEcs)
-      cachePut(cacheKey(p.qname, p.qtype, p.qclass, p.qflags, p.dnssecOk), buf, len);
+      cachePut(cacheKey(p.qname, p.qtype, p.qclass, p.qflags, p.dnssecOk),
+               cacheKey2(p.qname), buf, len);
     answerPending(p, buf, len, false);
     return;
   }
@@ -899,46 +1007,92 @@ static void pollDnsUdp() {
   int n = handleQuery(q, len, client, port, out, sizeof(out), false);
   if (n > 0) sendUdp(client, port, out, n);
 }
+// Non-blocking DNS-over-TCP: one connection at a time, driven by loop().
+// A client that connects and sends nothing (slowloris) no longer holds
+// the single-threaded loop — UDP keeps being served while it trickles,
+// and a total deadline cuts it off.
+static WiFiClient tcpClient;
+static uint8_t tcpBuf[MAX_PACKET];
+static size_t tcpWant = 0, tcpGot = 0;
+static uint32_t tcpDeadlineMs = 0;
+static int tcpQueries = 0;
 static void pollDnsTcp() {
-  WiFiClient c = dnsTcp.accept();
-  if (!c) return;
-  IPAddress client = c.remoteIP();
-  if (!isLanIp(client) || !rateOk(client, TCP_RATE_QPS)) { c.stop(); return; }
-  c.setTimeout(1);
-  static uint8_t q[MAX_PACKET];
+  if (!tcpClient || !tcpClient.connected()) {
+    if (tcpClient) tcpClient.stop();
+    tcpClient = dnsTcp.accept();
+    if (!tcpClient) return;
+    IPAddress client = tcpClient.remoteIP();
+    if (!isLanIp(client) || !rateOk(client, TCP_RATE_QPS, true)) {
+      tcpClient.stop();
+      tcpClient = WiFiClient();
+      return;
+    }
+    tcpClient.setNoDelay(true);
+    tcpWant = tcpGot = 0;
+    tcpQueries = 0;
+    tcpDeadlineMs = millis() + 2000;  // total, not per-byte
+  }
+  if ((int32_t)(millis() - tcpDeadlineMs) >= 0) {
+    tcpClient.stop();
+    tcpClient = WiFiClient();
+    return;
+  }
+  int avail = tcpClient.available();
+  if (avail <= 0) return;
+  if (tcpWant == 0) {
+    // 2-byte length prefix, possibly split across packets.
+    static uint8_t lenBuf[2];
+    static size_t lenGot = 0;
+    while (lenGot < 2 && tcpClient.available() > 0) {
+      int c = tcpClient.read();
+      if (c < 0) break;
+      lenBuf[lenGot++] = (uint8_t)c;
+    }
+    if (lenGot < 2) return;
+    tcpWant = (lenBuf[0] << 8) | lenBuf[1];
+    lenGot = 0;
+    tcpGot = 0;
+    if (tcpWant < 12 || tcpWant > sizeof(tcpBuf)) {
+      tcpClient.stop();
+      tcpClient = WiFiClient();
+      return;
+    }
+    avail = tcpClient.available();
+    if (avail <= 0) return;
+  }
+  int r = tcpClient.read(tcpBuf + tcpGot,
+                         min(avail, (int)(tcpWant - tcpGot)));
+  if (r > 0) tcpGot += r;
+  if (tcpGot < tcpWant) return;
   static uint8_t* out = nullptr;  // heap: 4 KB in BSS overflowed classic DRAM
   if (!out) out = (uint8_t*)malloc(4096);
-  if (!out) { c.stop(); return; }
-  // Up to 4 queries per connection, short waits: a slow client cannot
-  // hold the single-threaded loop hostage.
-  for (int i = 0; i < 4 && c.connected(); i++) {
-    uint32_t deadline = millis() + (i == 0 ? 500 : 200);
-    while (c.available() < 2 && (int32_t)(millis() - deadline) < 0) delay(1);
-    if (c.available() < 2) break;
-    size_t qlen = (c.read() << 8) | c.read();
-    if (qlen < 12 || qlen > sizeof(q)) break;
-    deadline = millis() + 500;
-    size_t got = 0;
-    while (got < qlen && (int32_t)(millis() - deadline) < 0) {
-      int avail = c.available();
-      if (!avail) { delay(1); continue; }
-      int r = c.read(q + got, min(avail, (int)(qlen - got)));
-      if (r <= 0) break;
-      got += r;
-    }
-    if (got != qlen) break;
-    int n = handleQuery(q, qlen, client, c.remotePort(), out, 4096, true);
+  if (out) {
+    int n = handleQuery(tcpBuf, tcpWant, tcpClient.remoteIP(),
+                        tcpClient.remotePort(), out, 4096, true);
     if (n > 0) {
       uint8_t lb[2] = {(uint8_t)(n >> 8), (uint8_t)n};
-      c.write(lb, 2); c.write(out, n);
+      tcpClient.write(lb, 2);
+      tcpClient.write(out, n);
     }
   }
-  c.stop();
+  tcpWant = tcpGot = 0;
+  if (++tcpQueries >= 4) {
+    tcpClient.stop();
+    tcpClient = WiFiClient();
+  } else {
+    tcpDeadlineMs = millis() + 1000;  // next pipelined query budget
+  }
 }
 
 // ---------------------------------------------------------------- web UI ---
 #include "webui.h"
-static WebServer server(80);
+// The WebServer only listens on loopback; a small proxy on :80 in
+// front of it enforces Content-Length caps and total deadlines BEFORE
+// the framework reads a body into RAM (pre-auth slowloris / giant body
+// used to freeze DNS and trip the watchdog). Small requests are fully
+// buffered by the proxy, so the framework parse never waits on the LAN.
+static WebServer server(IPAddress(127, 0, 0, 1), 8081);
+static WiFiServer httpProxy(80);
 static DNSServer captiveDns;
 static String sessionToken;
 static uint32_t sessionExpiryMs = 0;
@@ -985,6 +1139,9 @@ static String hashPassword(const String& pw) {
     memcpy(buf, h, 32);
     memcpy(buf + 32, salt.c_str(), 32);
     dnsutil::sha256(buf, sizeof(buf), h);
+    if (dnsRunning && (i & 0x7FF) == 0) {  // keep DNS alive while hashing
+      pollDnsUdp(); pollUpstream(); pollPendingTimeouts();
+    }
   }
   return "v2$" + String(kHashIterations) + "$" + salt + "$" + hexOf(h, 32);
 }
@@ -1012,6 +1169,9 @@ static bool checkPassword(const String& pw) {
       memcpy(buf, h, 32);
       memcpy(buf + 32, salt.c_str(), 32);
       dnsutil::sha256(buf, sizeof(buf), h);
+      if (dnsRunning && (i & 0x7FF) == 0) {
+        pollDnsUdp(); pollUpstream(); pollPendingTimeouts();
+      }
     }
     return constTimeEq(hexOf(h, 32), expect);
   }
@@ -1024,8 +1184,14 @@ static bool checkPassword(const String& pw) {
   if (!legacySalt.length()) return false;
   if (!constTimeEq(sha256Hex(legacySalt + ":" + pw), cfg.adminHash)) return false;
   cfg.adminHash = hashPassword(pw);  // upgrade in place
-  saveConfig();
+  if (saveConfig()) eraseLegacyKeys();
   return true;
+}
+static IPAddress clientIp() {
+  IPAddress ip;
+  String h = server.header("X-XoAds-Client-IP");
+  if (h.length() && ip.fromString(h)) return ip;
+  return server.client().remoteIP();
 }
 static bool authed() {
   // Nobody is authenticated by default — not on a virgin board, not on
@@ -1094,9 +1260,258 @@ static LoginSlot* loginSlot(IPAddress ip, bool create) {
   oldest->ip = key; oldest->windowMs = now; oldest->fails = 0;
   return oldest;
 }
+static uint32_t loginGlobalWindowMs = 0;
+static uint8_t loginGlobalFails = 0;
 static bool loginRateOk(IPAddress ip) {
+  // Per-IP cap plus a global cap: rotating source IPs cannot turn the
+  // login into an unbounded hash oracle. The global cap is generous
+  // enough that the owner is not locked out by normal typos.
+  uint32_t now = millis();
+  if (now - loginGlobalWindowMs > 60000) {
+    loginGlobalWindowMs = now;
+    loginGlobalFails = 0;
+  }
   LoginSlot* s = loginSlot(ip, true);
-  return s && s->fails < 5;
+  return s && s->fails < 5 && loginGlobalFails < 30;
+}
+static void loginFailed(IPAddress ip) {
+  LoginSlot* s = loginSlot(ip, true);
+  if (s) s->fails++;
+  if (loginGlobalFails < 255) loginGlobalFails++;
+}
+
+// ---------------------------------------------------------- HTTP proxy ---
+// State machine driven by loop(): accept -> read headers (cap+deadline)
+// -> validate Content-Length per route -> buffer small body whole (or
+// stream an authenticated upload) -> forward to loopback WebServer ->
+// relay response. DNS polling continues between steps.
+struct HttpProxy {
+  WiFiClient client, upstream;
+  uint8_t state = 0;  // 0 idle 1 head 2 small-body 3 upload 4 response
+  String head, body;
+  size_t bodyWant = 0, bodyGot = 0;
+  uint32_t deadlineMs = 0, lastActivityMs = 0;
+  bool upload = false;
+};
+static HttpProxy proxy;
+static void proxyClose() {
+  if (proxy.client) proxy.client.stop();
+  if (proxy.upstream) proxy.upstream.stop();
+  proxy.client = WiFiClient();
+  proxy.upstream = WiFiClient();
+  proxy.state = 0;
+  proxy.head = ""; proxy.body = "";
+}
+static void proxyReject(int code, const char* text) {
+  if (proxy.client) {
+    const char* body = "{\"ok\":false,\"code\":\"too_large\"}";
+    proxy.client.printf("HTTP/1.1 %d %s\r\nContent-Type: application/json\r\n"
+                        "Content-Length: %u\r\nConnection: close\r\n\r\n%s",
+                        code, text, (unsigned)strlen(body), body);
+    proxy.client.flush();
+  }
+  proxyClose();
+}
+static String proxyHeader(const String& head, const char* name) {
+  String lower = head;
+  lower.toLowerCase();
+  String key = String("\r\n") + name + ":";
+  key.toLowerCase();
+  int i = lower.indexOf(key);
+  if (i < 0) return "";
+  int v = i + key.length();
+  int e = head.indexOf("\r\n", v);
+  String val = head.substring(v, e < 0 ? head.length() : e);
+  val.trim();
+  return val;
+}
+static bool proxySessionOk(const String& head) {
+  if (!sessionToken.length()) return false;
+  if ((int32_t)(millis() - sessionExpiryMs) >= 0) return false;
+  String cookie = proxyHeader(head, "Cookie");
+  int i = cookie.indexOf("session=");
+  if (i < 0) return false;
+  String v = cookie.substring(i + 8);
+  int semi = v.indexOf(';');
+  if (semi >= 0) v = v.substring(0, semi);
+  v.trim();
+  return constTimeEq(v, sessionToken);
+}
+static bool proxyConnectUpstream() {
+  proxy.upstream = WiFiClient();
+  if (!proxy.upstream.connect(IPAddress(127, 0, 0, 1), 8081)) return false;
+  proxy.upstream.setNoDelay(true);
+  // Rebuild head: drop any spoofed client-IP header, inject the real
+  // one, force Connection: close so the relay knows when it ends.
+  String out;
+  int pos = 0;
+  while (pos < (int)proxy.head.length()) {
+    int e = proxy.head.indexOf("\r\n", pos);
+    if (e < 0) e = proxy.head.length();
+    String line = proxy.head.substring(pos, e);
+    String ll = line; ll.toLowerCase();
+    if (!ll.startsWith("x-xoads-client-ip:") &&
+        !ll.startsWith("connection:") && line.length())
+      out += line + "\r\n";
+    pos = e + 2;
+    if (e >= (int)proxy.head.length()) break;
+  }
+  out += "X-XoAds-Client-IP: " + proxy.client.remoteIP().toString() + "\r\n";
+  out += "Connection: close\r\n\r\n";
+  proxy.upstream.write((const uint8_t*)out.c_str(), out.length());
+  return true;
+}
+static void pollHttpProxy() {
+  uint32_t now = millis();
+  if (proxy.state == 0) {
+    proxy.client = httpProxy.accept();
+    if (!proxy.client) return;
+    proxy.client.setNoDelay(true);
+    proxy.state = 1;
+    proxy.head = "";
+    proxy.head.reserve(1024);
+    proxy.deadlineMs = now + 5000;
+    return;
+  }
+  if ((int32_t)(now - proxy.deadlineMs) >= 0) { proxyClose(); return; }
+  if (proxy.state == 1) {
+    int avail = proxy.client.available();
+    if (avail <= 0) {
+      if (!proxy.client.connected()) proxyClose();
+      return;
+    }
+    char buf[512];
+    int r = proxy.client.read((uint8_t*)buf, min(avail, (int)sizeof(buf)));
+    if (r <= 0) return;
+    // Split head/body if both arrived together.
+    size_t before = proxy.head.length();
+    for (int i = 0; i < r; i++) proxy.head += buf[i];
+    int split = proxy.head.indexOf("\r\n\r\n");
+    if (split < 0) {
+      if (proxy.head.length() > 4096) proxyReject(431, "Headers Too Large");
+      return;
+    }
+    proxy.body = proxy.head.substring(split + 4);
+    proxy.head = proxy.head.substring(0, split + 2);
+    (void)before;
+    String firstLine = proxy.head.substring(0, proxy.head.indexOf("\r\n"));
+    bool isPost = firstLine.startsWith("POST ");
+    String path = "";
+    int sp1 = firstLine.indexOf(' '), sp2 = firstLine.indexOf(' ', sp1 + 1);
+    if (sp1 > 0 && sp2 > sp1) path = firstLine.substring(sp1 + 1, sp2);
+    int qm = path.indexOf('?');
+    if (qm >= 0) path = path.substring(0, qm);
+    if (proxyHeader(proxy.head, "Transfer-Encoding").length()) {
+      proxyReject(411, "Length Required");
+      return;
+    }
+    String cl = proxyHeader(proxy.head, "Content-Length");
+    long contentLength = cl.length() ? cl.toInt() : 0;
+    if (contentLength < 0) { proxyReject(400, "Bad Request"); return; }
+    proxy.upload = isPost && (path == "/api/ota" || path == "/api/upload-list");
+    size_t cap = proxy.upload ? (size_t)(1600000) : (size_t)MAX_HTTP_BODY;
+    if ((size_t)contentLength > cap) { proxyReject(413, "Payload Too Large"); return; }
+    if (proxy.upload) {
+      // Uploads stream (too big to buffer): require auth + CSRF up
+      // front so a pre-auth trickle never reaches the framework.
+      if (!proxySessionOk(proxy.head) ||
+          proxyHeader(proxy.head, "X-Requested-With") != "fetch") {
+        proxyReject(401, "Unauthorized");
+        return;
+      }
+      if (!proxyConnectUpstream()) { proxyClose(); return; }
+      if (proxy.body.length())
+        proxy.upstream.write((const uint8_t*)proxy.body.c_str(),
+                             proxy.body.length());
+      proxy.bodyGot = proxy.body.length();
+      proxy.bodyWant = contentLength;
+      proxy.body = "";
+      proxy.state = proxy.bodyGot >= proxy.bodyWant ? 4 : 3;
+      proxy.deadlineMs = now + 120000;
+      proxy.lastActivityMs = now;
+      return;
+    }
+    proxy.bodyWant = contentLength;
+    proxy.bodyGot = proxy.body.length();
+    if (proxy.bodyGot > proxy.bodyWant) proxy.body = proxy.body.substring(0, proxy.bodyWant);
+    proxy.state = 2;
+    proxy.deadlineMs = now + 10000;
+    if (proxy.bodyGot >= proxy.bodyWant) {
+      if (!proxyConnectUpstream()) { proxyClose(); return; }
+      if (proxy.body.length())
+        proxy.upstream.write((const uint8_t*)proxy.body.c_str(),
+                             proxy.body.length());
+      proxy.state = 4;
+      proxy.deadlineMs = now + 30000;
+      proxy.lastActivityMs = now;
+    }
+    return;
+  }
+  if (proxy.state == 2) {
+    int avail = proxy.client.available();
+    if (avail > 0) {
+      char buf[1024];
+      size_t want = min((size_t)avail,
+                        min(sizeof(buf), proxy.bodyWant - proxy.bodyGot));
+      int r = proxy.client.read((uint8_t*)buf, want);
+      for (int i = 0; i < r; i++) proxy.body += buf[i];
+      if (r > 0) proxy.bodyGot += r;
+    } else if (!proxy.client.connected()) {
+      proxyClose();
+      return;
+    }
+    if (proxy.bodyGot >= proxy.bodyWant) {
+      if (!proxyConnectUpstream()) { proxyClose(); return; }
+      if (proxy.body.length())
+        proxy.upstream.write((const uint8_t*)proxy.body.c_str(),
+                             proxy.body.length());
+      proxy.body = "";
+      proxy.state = 4;
+      proxy.deadlineMs = now + 30000;
+      proxy.lastActivityMs = now;
+    }
+    return;
+  }
+  if (proxy.state == 3) {  // authenticated upload streaming
+    int avail = proxy.client.available();
+    if (avail > 0) {
+      uint8_t buf[1024];
+      size_t want = min((size_t)avail,
+                        min(sizeof(buf), proxy.bodyWant - proxy.bodyGot));
+      int r = proxy.client.read(buf, want);
+      if (r > 0) {
+        proxy.upstream.write(buf, r);
+        proxy.bodyGot += r;
+        proxy.lastActivityMs = now;
+      }
+    } else if (!proxy.client.connected()) {
+      proxyClose();
+      return;
+    }
+    if (now - proxy.lastActivityMs > 15000) { proxyClose(); return; }
+    if (proxy.bodyGot >= proxy.bodyWant) {
+      proxy.state = 4;
+      proxy.deadlineMs = now + 30000;
+      proxy.lastActivityMs = now;
+    }
+    return;
+  }
+  if (proxy.state == 4) {  // relay response
+    int avail = proxy.upstream.available();
+    if (avail > 0) {
+      uint8_t buf[1024];
+      int r = proxy.upstream.read(buf, min(avail, (int)sizeof(buf)));
+      if (r > 0) {
+        proxy.client.write(buf, r);
+        proxy.lastActivityMs = now;
+      }
+      return;
+    }
+    if (!proxy.upstream.connected() || now - proxy.lastActivityMs > 5000) {
+      proxy.client.flush();
+      proxyClose();
+    }
+  }
 }
 // Strict flat-JSON body parsing with an allowlist of keys/kinds.
 static xoads::JsonField* jsonFields = nullptr;  // heap, allocated on first use
@@ -1178,10 +1593,10 @@ static bool downloadBlocklist(String& message, const char** codeOut = nullptr) {
   for (int hop = 0; hop <= 3; hop++) {
     WiFiClientSecure secure;
     applyRootCAs(secure);
-    secure.setTimeout(10);
+    secure.setTimeout(5);
     HTTPClient http;
     if (!http.begin(secure, url)) return fail("list_invalid", "URL inválida / Invalid URL.");
-    http.setTimeout(10000);
+    http.setTimeout(5000);  // handshake stall is bounded; body polls DNS
     http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     const char* hdrs[] = {"Location"};
     http.collectHeaders(hdrs, 1);
@@ -1211,7 +1626,7 @@ static bool downloadBlocklist(String& message, const char** codeOut = nullptr) {
     while ((total < 0 || written < (size_t)total) &&
            (int32_t)(millis() - deadline) < 0) {
       esp_task_wdt_reset();
-      pollDnsUdp(); pollUpstream(); pollPendingTimeouts();  // DNS stays alive
+      pollDnsUdp(); pollUpstream(); pollPendingTimeouts(); pollDnsTcp();
       int avail = stream->available();
       if (!avail) {
         if (total < 0 && !stream->connected()) break;
@@ -1234,7 +1649,7 @@ static bool downloadBlocklist(String& message, const char** codeOut = nullptr) {
     }
     if (!gBlocklist.activateFile(gBlocklist.inactivePath()))
       return fail("list_invalid",
-                  "Arquivo inválido (CRC/formato/limite de 75000); lista anterior mantida / "
+                  "Arquivo inválido (CRC/formato/limite de domínios); lista anterior mantida / "
                   "Invalid file; previous list kept.");
     cacheClear();
     message = "Blocklist atualizada: " + String(gBlocklist.count()) + " domínios.";
@@ -1250,6 +1665,8 @@ static void factoryReset() {
     prefs.clear();
     prefs.end();
   }
+  WiFi.disconnect(true, true);  // erase stored STA credentials
+  esp_wifi_restore();           // and the system Wi-Fi NVS config
   LittleFS.remove("/block_a.bin");
   LittleFS.remove("/block_b.bin");
   LittleFS.remove("/block_tmp.bin");
@@ -1271,13 +1688,13 @@ static void checkForUpdate() {
   lastUpdateAttemptMs = now;
   WiFiClientSecure client;
   applyRootCAs(client);
-  client.setTimeout(4);
+  client.setTimeout(3);
   HTTPClient http;
   if (!http.begin(client,
                   "https://api.github.com/repos/ItsNotNILO/XoAds/releases?per_page=5"))
     return;
   http.addHeader("User-Agent", "XoAds/" FW_VERSION);
-  http.setTimeout(4000);
+  http.setTimeout(3000);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (http.GET() != 200) { http.end(); return; }
   String body;
@@ -1286,6 +1703,7 @@ static void checkForUpdate() {
   uint32_t deadline = millis() + 4000;
   while (body.length() < 65536 && stream->connected() &&
          (int32_t)(millis() - deadline) < 0) {
+    pollDnsUdp(); pollUpstream(); pollPendingTimeouts(); pollDnsTcp();
     int avail = stream->available();
     if (!avail) { delay(2); continue; }
     char buf[1024];
@@ -1297,20 +1715,23 @@ static void checkForUpdate() {
   lastUpdateCheckMs = now;
   String bestTag, bestUrl;
   int pos = 0;
+  String lastHtmlUrl;  // html_url precedes tag_name in each release object
   while (true) {
     int t = body.indexOf("\"tag_name\"", pos);
+    int h = body.indexOf("\"html_url\"", pos);
+    if (h >= 0 && (t < 0 || h < t)) {
+      int u1 = body.indexOf('"', body.indexOf(':', h) + 1);
+      int u2 = u1 < 0 ? -1 : body.indexOf('"', u1 + 1);
+      if (u1 >= 0 && u2 > u1) lastHtmlUrl = body.substring(u1 + 1, u2);
+      pos = h + 10;
+      continue;
+    }
     if (t < 0) break;
     int q1 = body.indexOf('"', body.indexOf(':', t) + 1);
     int q2 = q1 < 0 ? -1 : body.indexOf('"', q1 + 1);
     if (q1 < 0 || q2 < 0) break;
     String tag = body.substring(q1 + 1, q2);
-    int h = body.indexOf("\"html_url\"", q2);
-    String url;
-    if (h >= 0) {
-      int u1 = body.indexOf('"', body.indexOf(':', h) + 1);
-      int u2 = u1 < 0 ? -1 : body.indexOf('"', u1 + 1);
-      if (u1 >= 0 && u2 > u1) url = body.substring(u1 + 1, u2);
-    }
+    String url = lastHtmlUrl;
     if (xoads::compareVersion(tag.c_str(), FW_VERSION) > 0 &&
         (!bestTag.length() ||
          xoads::compareVersion(tag.c_str(), bestTag.c_str()) > 0) &&
@@ -1340,7 +1761,7 @@ static long measureUpstreamLatency() {
   udp.endPacket();
   long result = -1;
   while (millis() - t0 < 800) {
-    pollDnsUdp(); pollUpstream(); pollPendingTimeouts();
+    pollDnsUdp(); pollUpstream(); pollPendingTimeouts(); pollDnsTcp();
     if (udp.parsePacket() >= 12) { result = (long)(millis() - t0); break; }
     delay(2);
   }
@@ -1352,6 +1773,7 @@ static String backupJson() {
   String j = "{\"app\":\"xoads\",\"version\":\"" FW_VERSION "\"";
   j += ",\"up1\":\"" + jsonEsc(cfg.upstream1) + "\",\"up2\":\"" + jsonEsc(cfg.upstream2) + "\"";
   j += ",\"doh\":" + String(cfg.useDoH ? "true" : "false");
+  j += ",\"dohstrict\":" + String(cfg.dohStrict ? "true" : "false");
   j += ",\"dohurl\":\"" + jsonEsc(cfg.dohUrl) + "\"";
   j += ",\"bmode\":" + String(cfg.blockMode);
   j += ",\"safes\":" + String(cfg.safeSearch ? "true" : "false");
@@ -1405,8 +1827,9 @@ static String scanCacheHtml;
 static uint32_t lastScanMs = 0;
 static bool scanRunning = false;
 static void setupWeb() {
-  const char* hdrs[] = {"Cookie", "X-Requested-With", "Content-Length"};
-  server.collectHeaders(hdrs, 3);
+  const char* hdrs[] = {"Cookie", "X-Requested-With", "Content-Length",
+                        "X-XoAds-Client-IP"};
+  server.collectHeaders(hdrs, 4);
   server.on("/", HTTP_GET, []() {
     server.sendHeader("Cache-Control", "no-store");
     server.sendHeader("X-Content-Type-Options", "nosniff");
@@ -1434,6 +1857,9 @@ static void setupWeb() {
       }
       String html = FPSTR(kSetupHtml);
       html.replace("%NETS%", scanCacheHtml);
+      long apLeftMin = 30 - (long)((millis() - apOpenedMs) / 60000);
+      if (apLeftMin < 0) apLeftMin = 0;
+      html.replace("%APLEFT%", String(apLeftMin));
       server.send(200, "text/html", html);
     } else {
       server.send_P(200, "text/html", kIndexHtml);
@@ -1447,11 +1873,20 @@ static void setupWeb() {
     auto bad = [](const char* msg) {
       server.send(400, "text/html", String("<meta charset=utf-8><p>") + msg + "</p>");
     };
-    if (!ssid.length() || ssid.length() > 32) {
-      bad("Informe o nome da rede (até 32 caracteres) / Enter the network name."); return;
+    // Byte limits (802.11 SSID = 32 bytes, WPA passphrase = 63 bytes);
+    // UTF-8 accents are welcome and count by bytes, consistently with
+    // the panel login — a password created here must always log in.
+    if (!ssid.length() || !xoads::validUtf8(ssid.c_str(), 32)) {
+      bad("Informe o nome da rede (até 32 bytes, acentos ok) / Enter the network name (32 bytes max)."); return;
     }
-    if (server.arg("wpass").length() > 63) {
+    if (!xoads::validUtf8(server.arg("wpass").c_str(), 63)) {
       bad("Senha do Wi-Fi longa demais / Wi-Fi password too long."); return;
+    }
+    if (newPass.length() &&
+        (!xoads::validUtf8(newPass.c_str(), 128) ||
+         server.arg("apass2") != newPass)) {
+      bad("Senha de administrador inválida ou confirmação diferente / "
+          "Invalid admin password or confirmation mismatch."); return;
     }
     if (sip.length() || gw.length()) {
       if (!xoads::validIPv4(sip.c_str()) || !xoads::validIPv4(gw.c_str()) ||
@@ -1461,11 +1896,10 @@ static void setupWeb() {
       }
     }
     if (configured()) {
-      IPAddress client = server.client().remoteIP();
+      IPAddress client = clientIp();
       if (!loginRateOk(client)) { server.send(429, "text/plain", "rate"); return; }
       if (!checkPassword(server.arg("curpass"))) {
-        LoginSlot* s = loginSlot(client, true);
-        if (s) s->fails++;
+        loginFailed(client);
         server.send(401, "text/html",
                     "<meta charset=utf-8><p>Senha de administrador incorreta / "
                     "Wrong admin password.</p>");
@@ -1478,12 +1912,14 @@ static void setupWeb() {
       bad("Senha de administrador: mínimo 8 caracteres / Admin password: 8+ characters.");
       return;
     }
+    Config before = cfg;
     cfg.ssid = ssid;
     cfg.wifiPass = server.arg("wpass");
     if (newPass.length()) cfg.adminHash = hashPassword(newPass);
     cfg.staticIp = sip;
     cfg.gateway = gw;
     if (!saveConfig()) {
+      cfg = before;  // RAM must not diverge from NVS on save failure
       server.send(500, "text/html",
                   "<meta charset=utf-8><p>Falha ao salvar / Save failed.</p>");
       return;
@@ -1491,8 +1927,7 @@ static void setupWeb() {
     server.send(200, "text/html",
                 "<meta charset=utf-8><p>Salvo. Reiniciando… aponte o DNS do roteador "
                 "para o IP deste aparelho e acesse http://xoads.local / Saved. Rebooting…</p>");
-    delay(800);
-    ESP.restart();
+    pendingRestartMs = millis() + 1500;
   });
   for (const char* p : {"/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"})
     server.on(p, HTTP_GET, []() {
@@ -1505,7 +1940,7 @@ static void setupWeb() {
   });
   server.on("/api/login", HTTP_POST, []() {
     if (!requireCsrf()) return;
-    IPAddress client = server.client().remoteIP();
+    IPAddress client = clientIp();
     if (!loginRateOk(client)) {
       server.send(429, "application/json",
                   "{\"ok\":false,\"code\":\"rate_limited\"}");
@@ -1516,8 +1951,7 @@ static void setupWeb() {
     int n = parseBody(kAllowed, 1);
     if (n < 0 || !bodyStr(n, "password", pw) ||
         !configured() || !checkPassword(pw)) {
-      LoginSlot* s = loginSlot(client, true);
-      if (s) s->fails++;
+      loginFailed(client);
       server.send(401, "application/json",
                   "{\"ok\":false,\"code\":\"wrong_password\"}");
       return;
@@ -1543,7 +1977,7 @@ static void setupWeb() {
     int n = parseBody(kAllowed, 2);
     String cur, nw;
     if (n < 0 || !bodyStr(n, "current", cur) || !bodyStr(n, "new", nw) ||
-        nw.length() < 8 || nw.length() > 128) {
+        nw.length() < 8 || !xoads::validUtf8(nw.c_str(), 128)) {
       sendCode(false, "invalid_config", "Senha nova: mínimo 8 / New password: 8+.");
       return;
     }
@@ -1551,8 +1985,12 @@ static void setupWeb() {
       sendCode(false, "wrong_password", "Senha atual incorreta / Wrong current password.");
       return;
     }
+    String oldHash = cfg.adminHash;
     cfg.adminHash = hashPassword(nw);
-    if (!saveConfig()) { sendCode(false, "invalid_config", storageError); return; }
+    if (!saveConfig()) {
+      cfg.adminHash = oldHash;
+      sendCode(false, "invalid_config", storageError); return;
+    }
     sessionToken = "";  // force re-login everywhere
     sendCode(true, "password_changed", "Senha alterada; entre de novo / Password changed; log in again.");
   });
@@ -1562,16 +2000,20 @@ static void setupWeb() {
     int n = parseBody(kAllowed, 2);
     String ssid, pw;
     if (n < 0 || !bodyStr(n, "ssid", ssid) || !bodyStr(n, "password", pw) ||
-        !ssid.length() || ssid.length() > 32 || pw.length() > 63) {
+        !ssid.length() || !xoads::validUtf8(ssid.c_str(), 32) ||
+        !xoads::validUtf8(pw.c_str(), 63)) {
       sendCode(false, "invalid_config", "SSID/senha inválidos / Invalid SSID/password.");
       return;
     }
+    Config before = cfg;
     cfg.ssid = ssid;
     cfg.wifiPass = pw;
-    if (!saveConfig()) { sendCode(false, "invalid_config", storageError); return; }
+    if (!saveConfig()) {
+      cfg = before;
+      sendCode(false, "invalid_config", storageError); return;
+    }
     sendCode(true, "wifi_saved", "Wi-Fi salvo; reiniciando / Wi-Fi saved; rebooting.");
-    delay(500);
-    ESP.restart();
+    pendingRestartMs = millis() + 1500;
   });
   server.on("/api/status", HTTP_GET, []() {
     if (!requireAuth()) return;
@@ -1589,6 +2031,7 @@ static void setupWeb() {
     j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
     j += ",\"up1\":\"" + jsonEsc(cfg.upstream1) + "\",\"up2\":\"" + jsonEsc(cfg.upstream2) + "\"";
     j += ",\"doh\":" + String(cfg.useDoH ? "true" : "false");
+    j += ",\"dohstrict\":" + String(cfg.dohStrict ? "true" : "false");
     j += ",\"dohurl\":\"" + jsonEsc(cfg.dohUrl) + "\"";
     j += ",\"bmode\":" + String(cfg.blockMode);
     j += ",\"safes\":" + String(cfg.safeSearch ? "true" : "false");
@@ -1631,12 +2074,16 @@ static void setupWeb() {
   // Shared config validation for /api/config and /api/restore. Restore
   // requires every field (missing fields must not silently disable
   // protections); config applies only present fields.
-  auto applyConfig = [](int n, bool requireAll) -> bool {
+  // Returns nullptr on success or the offending field name, so a
+  // refused legacy backup tells the owner exactly what to fix instead
+  // of failing silently (migration hardening must not be a mystery).
+  auto applyConfig = [](int n, bool requireAll) -> const char* {
     String up1 = cfg.upstream1, up2 = cfg.upstream2, dohurl = cfg.dohUrl;
     String blurl = cfg.blocklistUrl, allowRaw = cfg.allowList;
     String blockRaw = cfg.blockList, local = cfg.localRecords;
     String sip = cfg.staticIp, gw = cfg.gateway, mask = cfg.netmask;
-    bool doh = cfg.useDoH, safes = cfg.safeSearch, rebind = cfg.rebind;
+    bool doh = cfg.useDoH, dohStrict = cfg.dohStrict;
+    bool safes = cfg.safeSearch, rebind = cfg.rebind;
     bool qlog = cfg.queryLog;
     long bmode = cfg.blockMode, cats = cfg.cats;
     auto needStr = [&](const char* key, String& dst) {
@@ -1651,18 +2098,27 @@ static void setupWeb() {
       if (hasField(n, key)) return bodyNum(n, key, dst);
       return !requireAll;
     };
-    if (!needStr("up1", up1) || !needStr("up2", up2) ||
-        !needStr("dohurl", dohurl) || !needStr("blurl", blurl) ||
-        !needStr("allow", allowRaw) || !needStr("block", blockRaw) ||
-        !needStr("local", local) || !needBool("doh", doh) ||
-        !needBool("safes", safes) || !needBool("rebind", rebind) ||
-        !needBool("qlog", qlog) || !needNum("bmode", bmode) ||
-        !needNum("cats", cats))
-      return false;
-    if (requireAll &&
-        (!needStr("staticIp", sip) || !needStr("gateway", gw) ||
-         !needStr("netmask", mask)))
-      return false;
+    if (!needStr("up1", up1)) return "up1";
+    if (!needStr("up2", up2)) return "up2";
+    if (!needStr("dohurl", dohurl)) return "dohurl";
+    if (!needStr("blurl", blurl)) return "blurl";
+    if (!needStr("allow", allowRaw)) return "allow";
+    if (!needStr("block", blockRaw)) return "block";
+    if (!needStr("local", local)) return "local";
+    if (!needBool("doh", doh)) return "doh";
+    // dohstrict is new in 1.1.1: legacy backups simply lack it.
+    if (hasField(n, "dohstrict") && !bodyBool(n, "dohstrict", dohStrict))
+      return "dohstrict";
+    if (!needBool("safes", safes)) return "safes";
+    if (!needBool("rebind", rebind)) return "rebind";
+    if (!needBool("qlog", qlog)) return "qlog";
+    if (!needNum("bmode", bmode)) return "bmode";
+    if (!needNum("cats", cats)) return "cats";
+    if (requireAll) {
+      if (!needStr("staticIp", sip)) return "staticIp";
+      if (!needStr("gateway", gw)) return "gateway";
+      if (!needStr("netmask", mask)) return "netmask";
+    }
     char allowNorm[512], blockNorm[512];
     IPAddress ownIp = WiFi.localIP();
     auto upstreamOk = [&](const String& u) {
@@ -1670,20 +2126,25 @@ static void setupWeb() {
       IPAddress ip;
       return !(ip.fromString(u) && ownIp != IPAddress(0, 0, 0, 0) && ip == ownIp);
     };
-    if (!upstreamOk(up1) || !upstreamOk(up2) ||
-        (doh && !xoads::validHttpsUrl(dohurl.c_str())) ||
-        (dohurl.length() && !xoads::validHttpsUrl(dohurl.c_str())) ||
-        (blurl.length() && !xoads::validHttpsUrl(blurl.c_str())) ||
-        !xoads::normalizeDomainList(allowRaw.c_str(), allowNorm, sizeof(allowNorm)) ||
-        !xoads::normalizeDomainList(blockRaw.c_str(), blockNorm, sizeof(blockNorm)) ||
-        !validLocalRecords(local) || bmode < 0 || bmode > 1 ||
-        cats < 0 || cats > 0x3F ||
-        ((sip.length() || gw.length()) &&
-         (!xoads::validIPv4(sip.c_str()) || !xoads::validIPv4(gw.c_str()) ||
-          !xoads::validNetmask(mask.c_str()))))
-      return false;
+    if (!upstreamOk(up1)) return "up1";
+    if (!upstreamOk(up2)) return "up2";
+    if ((doh || dohurl.length()) && !xoads::validHttpsUrl(dohurl.c_str()))
+      return "dohurl";
+    if (blurl.length() && !xoads::validHttpsUrl(blurl.c_str())) return "blurl";
+    if (!xoads::normalizeDomainList(allowRaw.c_str(), allowNorm, sizeof(allowNorm)))
+      return "allow";
+    if (!xoads::normalizeDomainList(blockRaw.c_str(), blockNorm, sizeof(blockNorm)))
+      return "block";
+    if (!validLocalRecords(local)) return "local";
+    if (bmode < 0 || bmode > 1) return "bmode";
+    if (cats < 0 || cats > 0x3F) return "cats";
+    if ((sip.length() || gw.length()) &&
+        (!xoads::validIPv4(sip.c_str()) || !xoads::validIPv4(gw.c_str()) ||
+         !xoads::validNetmask(mask.c_str())))
+      return "staticIp";
+    Config before = cfg;
     cfg.upstream1 = up1; cfg.upstream2 = up2;
-    cfg.useDoH = doh; cfg.dohUrl = dohurl;
+    cfg.useDoH = doh; cfg.dohStrict = dohStrict; cfg.dohUrl = dohurl;
     cfg.blockMode = (uint8_t)bmode;
     cfg.safeSearch = safes; cfg.rebind = rebind;
     if (cfg.queryLog && !qlog) {  // turning log off erases the ring
@@ -1695,19 +2156,23 @@ static void setupWeb() {
     cfg.allowList = allowNorm; cfg.blockList = blockNorm;
     cfg.localRecords = local; cfg.blocklistUrl = blurl;
     if (requireAll) { cfg.staticIp = sip; cfg.gateway = gw; cfg.netmask = mask; }
+    if (!saveConfig()) { cfg = before; return "storage"; }
     cacheClear();  // upstream/list/category changes invalidate answers
-    return saveConfig();
+    return nullptr;
   };
   server.on("/api/config", HTTP_POST, [applyConfig]() {
     if (!requireAuth() || !requireCsrf()) return;
-    static const char* kAllowed[] = {"up1", "up2", "doh", "dohurl", "bmode",
-                                     "safes", "rebind", "qlog", "cats",
-                                     "allow", "block", "local", "blurl"};
-    int n = parseBody(kAllowed, 13);
-    if (n < 0 || !applyConfig(n, false)) {
+    static const char* kAllowed[] = {"up1", "up2", "doh", "dohstrict",
+                                     "dohurl", "bmode", "safes", "rebind",
+                                     "qlog", "cats", "allow", "block",
+                                     "local", "blurl"};
+    int n = parseBody(kAllowed, 14);
+    const char* badField = n < 0 ? "json" : applyConfig(n, false);
+    if (badField) {
       sendCode(false, "invalid_config",
-               "Configuração inválida — confira IPs públicos, URLs HTTPS e listas / "
-               "Invalid settings — check public IPs, HTTPS URLs and lists.");
+               String("Configuração inválida no campo '") + badField +
+               "' — confira IPs públicos, URLs HTTPS e listas / "
+               "Invalid settings in field '" + badField + "'.");
       return;
     }
     sendCode(true, "saved", "Configuração salva / Settings saved.");
@@ -1727,8 +2192,13 @@ static void setupWeb() {
   });
   server.on("/api/resume", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
-    cfg.pauseUntilMs = 0; cfg.protection = true;
-    if (!saveConfig()) { sendCode(false, "invalid_config", storageError); return; }
+    cfg.pauseUntilMs = 0;
+    bool oldProt = cfg.protection;
+    cfg.protection = true;
+    if (!saveConfig()) {
+      cfg.protection = oldProt;
+      sendCode(false, "invalid_config", storageError); return;
+    }
     sendCode(true, "resumed", "Proteção ativa / Protection active.");
   });
   server.on("/api/update-list", HTTP_POST, []() {
@@ -1754,7 +2224,7 @@ static void setupWeb() {
       if (listUploadTooBig) {
         LittleFS.remove(gBlocklist.inactivePath());
         sendCode(false, "too_large",
-                 "Arquivo grande demais (limite de 75000 domínios); lista anterior mantida / "
+                 "Arquivo grande demais (limite de domínios); lista anterior mantida / "
                  "File too large; previous list kept.");
         return;
       }
@@ -1816,8 +2286,12 @@ static void setupWeb() {
         sendCode(false, "too_large", "Allowlist cheia / Allowlist full.");
         return;
       }
+      String oldAllow = cfg.allowList;
       cfg.allowList = next;
-      if (!saveConfig()) { sendCode(false, "invalid_config", storageError); return; }
+      if (!saveConfig()) {
+        cfg.allowList = oldAllow;
+        sendCode(false, "invalid_config", storageError); return;
+      }
       cacheClear();
     }
     sendCode(true, "domain_allowed", String(norm) + " liberado / allowed.");
@@ -1859,15 +2333,23 @@ static void setupWeb() {
   server.on("/api/restore", HTTP_POST, [applyConfig]() {
     if (!requireAuth() || !requireCsrf()) return;
     static const char* kAllowed[] = {"app", "version", "up1", "up2", "doh",
-                                     "dohurl", "bmode", "safes", "rebind",
-                                     "qlog", "cats", "allow", "block",
-                                     "local", "blurl", "staticIp",
+                                     "dohstrict", "dohurl", "bmode", "safes",
+                                     "rebind", "qlog", "cats", "allow",
+                                     "block", "local", "blurl", "staticIp",
                                      "gateway", "netmask"};
-    int n = parseBody(kAllowed, 18);
+    int n = parseBody(kAllowed, 19);
     String app;
-    if (n < 0 || !bodyStr(n, "app", app) || app != "xoads" ||
-        !applyConfig(n, true)) {
-      sendCode(false, "backup_invalid", "Backup inválido / Invalid backup.");
+    const char* badField = nullptr;
+    if (n < 0 || !bodyStr(n, "app", app) || app != "xoads")
+      badField = "app";
+    else
+      badField = applyConfig(n, true);
+    if (badField) {
+      sendCode(false, "backup_invalid",
+               String("Backup recusado no campo '") + badField +
+               "' (backups antigos podem ter upstream privado, URL com "
+               "credencial/fragmento, lista longa ou registro público) / "
+               "Backup refused in field '" + badField + "'.");
       return;
     }
     sendCode(true, "backup_restored", "Backup restaurado / Backup restored.");
@@ -1875,19 +2357,28 @@ static void setupWeb() {
   server.on("/api/reboot", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     sendCode(true, "rebooting", "Reiniciando… / Rebooting…");
-    persistStats(); delay(300); ESP.restart();
+    pendingRestartMs = millis() + 1200;
   });
   server.on("/api/factory-reset", HTTP_POST, []() {
     if (!requireAuth() || !requireCsrf()) return;
     sendCode(true, "rebooting", "Resetando… / Resetting…");
-    delay(300); factoryReset();
+    pendingRestartMs = millis() + 1200;
+    // factoryReset runs from loop via pendingRestartMs + flag below
+    factoryResetPending = true;
   });
-  // OTA: login + CSRF header, image magic + filename version checked
-  // (anti-downgrade), every Update.* return honored, empty/invalid
-  // upload never reboots. No cryptographic signature (documented
-  // residual: whoever holds the admin password can install firmware).
+  // OTA: login + CSRF header; version read from the IMAGE (embedded
+  // marker scanned across the stream + esp_app_desc magic at offset
+  // 32), never from the file name; factory images and unreadable or
+  // older versions are refused; an old partition table is refused
+  // with reflash instructions. Every Update.* return is honored and
+  // an empty/invalid upload never reboots. No cryptographic signature
+  // (documented residual: admin password holder can install firmware).
   static bool otaStarted = false, otaOk = false, otaRefused = false;
+  static const char* otaRefuseCode = "ota_invalid";
   static size_t otaBytes = 0;
+  static char otaScanTail[64];
+  static size_t otaScanTailLen = 0;
+  static char otaImageVersion[16];
   server.on("/api/ota", HTTP_POST,
     []() {
       if (!requireAuth()) return;
@@ -1896,8 +2387,13 @@ static void setupWeb() {
         return;
       }
       if (otaRefused) {
-        sendCode(false, "downgrade_refused",
-                 "OTA recusado (versão menor ou arquivo inválido) / OTA refused.");
+        sendCode(false, otaRefuseCode,
+                 strcmp(otaRefuseCode, "partition_migration") == 0
+                     ? "Tabela de partições antiga: regrave pelo instalador do "
+                       "site/USB uma vez (apaga Wi-Fi, senha e blocklist) / "
+                       "Old partition table: reflash via site installer/USB once."
+                     : "OTA recusado (versão menor, factory ou imagem "
+                       "ilegível) / OTA refused.");
         return;
       }
       if (!otaStarted || !otaOk || otaBytes == 0) {
@@ -1905,7 +2401,7 @@ static void setupWeb() {
         return;
       }
       sendCode(true, "ota_ok", "OTA OK, reiniciando… / OTA OK, rebooting…");
-      persistStats(); delay(300); ESP.restart();
+      pendingRestartMs = millis() + 1500;
     },
     []() {
       if (!authed() || server.header("X-Requested-With") != "fetch") return;
@@ -1913,25 +2409,57 @@ static void setupWeb() {
       if (up.status == UPLOAD_FILE_START) {
         esp_task_wdt_reset();
         otaStarted = true; otaOk = false; otaRefused = false; otaBytes = 0;
-        // Anti-downgrade via the version in the file name
-        // (firmware-esp32-v1.1.1.bin). Unknown name = refused, so an
-        // old vulnerable image cannot be replayed by accident.
-        String name = up.filename;
-        int v = name.indexOf("-v");
-        String ver = v >= 0 ? name.substring(v + 2) : "";
-        if (ver.endsWith(".bin")) ver = ver.substring(0, ver.length() - 4);
-        if (!ver.length() || xoads::compareVersion(ver.c_str(), FW_VERSION) < 0) {
+        otaScanTailLen = 0; otaImageVersion[0] = 0;
+        otaRefuseCode = "ota_invalid";
+        // Old partition table (slot 0x150000): OTA would silently keep
+        // it on the classic ESP32 and break the next update. Refuse
+        // with instructions instead, on both chips.
+        const esp_partition_t* slot = esp_partition_find_first(
+            ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+        if (!slot || slot->size != 0x160000) {
           otaRefused = true;
+          otaRefuseCode = "partition_migration";
           return;
         }
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) otaRefused = true;
       } else if (up.status == UPLOAD_FILE_WRITE) {
         esp_task_wdt_reset();
+        pollDnsUdp(); pollUpstream(); pollPendingTimeouts();
         if (otaRefused) return;
-        if (otaBytes == 0 && (up.currentSize == 0 || up.buf[0] != 0xE9)) {
-          otaRefused = true;  // not an ESP image
-          Update.abort();
-          return;
+        if (otaBytes == 0) {
+          // App image only: 0xE9 header + esp_app_desc magic at 32.
+          // A factory image starts with the bootloader, so its desc
+          // is not at 32 and it is refused here.
+          static const uint8_t kDescMagic[4] = {0x32, 0x54, 0xCD, 0xAB};
+          if (up.currentSize < 36 || up.buf[0] != 0xE9 ||
+              memcmp(up.buf + 32, kDescMagic, 4) != 0) {
+            otaRefused = true;
+            Update.abort();
+            return;
+          }
+        }
+        // Scan for XOADS_FW_VERSION=x.y.z; across chunk boundaries.
+        if (!otaImageVersion[0]) {
+          char window[64 + 1436];
+          memcpy(window, otaScanTail, otaScanTailLen);
+          size_t wlen = otaScanTailLen + up.currentSize;
+          if (wlen > sizeof(window)) wlen = sizeof(window);
+          memcpy(window + otaScanTailLen, up.buf,
+                 wlen - otaScanTailLen);
+          window[wlen] = 0;
+          const char* m = strstr(window, "XOADS_FW_VERSION=");
+          if (m) {
+            m += 17;
+            size_t i = 0;
+            while (m[i] && m[i] != ';' && i < sizeof(otaImageVersion) - 1) {
+              otaImageVersion[i] = m[i];
+              i++;
+            }
+            otaImageVersion[i] = 0;
+            if (m[i] != ';') otaImageVersion[0] = 0;  // split marker: rescan
+          }
+          otaScanTailLen = wlen < 48 ? wlen : 48;
+          memcpy(otaScanTail, window + wlen - otaScanTailLen, otaScanTailLen);
         }
         otaBytes += up.currentSize;
         if (Update.write(up.buf, up.currentSize) != up.currentSize) {
@@ -1939,6 +2467,17 @@ static void setupWeb() {
           Update.abort();
         }
       } else if (up.status == UPLOAD_FILE_END) {
+        int parsed[3];
+        if (!otaRefused &&
+            (!otaImageVersion[0] ||
+             !xoads::parseVersion(otaImageVersion, parsed) ||
+             xoads::compareVersion(otaImageVersion, FW_VERSION) < 0)) {
+          otaRefused = true;  // unreadable or older: never install
+          otaRefuseCode = "downgrade_refused";
+          Update.abort();
+          otaOk = false;
+          return;
+        }
         if (!otaRefused) otaOk = Update.end(true) && !Update.hasError();
       } else if (up.status == UPLOAD_FILE_ABORTED) {
         Update.abort();
@@ -1963,6 +2502,8 @@ static void setupWeb() {
     } else server.send(404, "text/plain", "not found");
   });
   server.begin();
+  httpProxy.begin();
+  httpProxy.setNoDelay(true);
 }
 
 // ------------------------------------------------------------ boot / loop --
@@ -1971,10 +2512,9 @@ static void setupWeb() {
 // runs alongside STA retries and closes itself once connected.
 static bool staUp = false;
 static bool captiveRunning = false;
-static bool dnsRunning = false;
 static bool mdnsRunning = false;
 static IPAddress lastIp;
-static uint32_t apOpenedMs = 0;
+static uint32_t apClosedMs = 0;  // recovery AP reopen cycle
 static uint32_t lastStaAttemptMs = 0;
 static uint32_t wifiDownSince = 0;
 
@@ -1996,6 +2536,7 @@ static void startAp(bool recovery) {
   }
   if (recovery) recoveryAp = true; else setupMode = true;
   apOpenedMs = millis();
+  apClosedMs = 0;
   Serial.printf("%s AP '%s' -> http://192.168.4.1 (STA segue tentando)\n",
                 recovery ? "Recovery" : "Setup", SETUP_AP_SSID);
 }
@@ -2076,7 +2617,7 @@ void setup() {
   loadStats();
   if (!gBlocklist.begin() && !storageError.length())
     storageError = gBlocklist.storageError();
-  Serial.printf("Xô Ads v%s — blocklist: %lu domínios\n", FW_VERSION,
+  Serial.printf("Xô Ads v%s (%s) — blocklist: %lu domínios\n", FW_VERSION, kFwMarker,
                 (unsigned long)gBlocklist.count());
 
   WiFi.mode(WIFI_AP_STA);
@@ -2108,6 +2649,13 @@ static bool ledOn = false, appMarkedValid = false;
 
 void loop() {
   esp_task_wdt_reset();
+  if (pendingRestartMs && (int32_t)(millis() - pendingRestartMs) >= 0 &&
+      proxy.state == 0) {
+    if (factoryResetPending) factoryReset();
+    persistStats();
+    ESP.restart();
+  }
+  pollHttpProxy();
   server.handleClient();
   if (captiveRunning) captiveDns.processNextRequest();
   if (staUp) {
@@ -2137,12 +2685,22 @@ void loop() {
   if (now - bootMs > 15000 && digitalRead(PIN_BOOT_BUTTON) == LOW) {
     if (!buttonDownSince) buttonDownSince = now;
     else if (now - buttonDownSince > 5000) factoryReset();
-  } else buttonDownSince = 0;
+  } else {
+    if (buttonDownSince && now - buttonDownSince > 200 &&
+        now - buttonDownSince <= 5000 && !staUp &&
+        !setupMode && !recoveryAp) {
+      // Short press: reopen the setup/recovery AP on demand.
+      startAp(configured());
+      if (configured() && cfg.ssid.length()) beginSta();
+    }
+    buttonDownSince = 0;
+  }
 
   // Mark the running image valid once the device has proven healthy
   // for a minute; a panic-looping OTA image rolls back instead
   // (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is on in the Arduino libs).
-  if (!appMarkedValid && now - bootMs > 60000) {
+  if (!appMarkedValid && now - bootMs > 60000 &&
+      (staUp || setupMode || recoveryAp) && ESP.getFreeHeap() > 30000) {
     appMarkedValid = true;
     esp_ota_mark_app_valid_cancel_rollback();
   }
@@ -2157,14 +2715,26 @@ void loop() {
     } else if (!valid) {
       if (staUp) onStaDown();
       if (!wifiDownSince) wifiDownSince = now;
-      // Virgin setup AP closes after 30 min (power-cycle to reopen) so
-      // an unconfigured board is not an open door forever.
-      if (setupMode && !configured() && now - apOpenedMs > 30UL * 60000UL) {
+      // Setup/recovery AP closes after 30 min in every state (virgin,
+      // configured-without-SSID, recovery) so the public-password AP
+      // is never an open door forever. Configured boards reopen it in
+      // a 10-min cycle while Wi-Fi is down; virgin boards reopen on
+      // power-cycle or a short BOOT press.
+      if ((setupMode || recoveryAp) && now - apOpenedMs > 30UL * 60000UL) {
+        bool wasRecovery = recoveryAp;
         stopAp();
-        Serial.println("Setup AP fechado após 30 min; reinicie para reabrir.");
+        apClosedMs = now;
+        Serial.printf("%s AP fechado após 30 min.\n",
+                      wasRecovery ? "Recovery" : "Setup");
+      }
+      if (configured() && !recoveryAp && apClosedMs &&
+          now - apClosedMs > 10UL * 60000UL) {
+        startAp(true);
+        if (cfg.ssid.length()) beginSta();
       }
       if (configured() && cfg.ssid.length()) {
-        if (!recoveryAp && now - wifiDownSince > 45000) startAp(true);
+        if (!recoveryAp && !apClosedMs && now - wifiDownSince > 45000)
+          startAp(true);
         // Retry STA at a calm cadence; reconnect() in a tight loop
         // hops channels and kicks portal clients.
         if (WiFi.status() == WL_DISCONNECTED ||
@@ -2177,8 +2747,9 @@ void loop() {
   }
   if (now - lastStatsPersist > STATS_PERSIST_MS) persistStats();
   // Weekly blocklist auto-update, with failure backoff and a sane clock.
-  if (staUp && cfg.blocklistUrl.length() && now - lastListCheck > 3600000UL &&
-      now - lastListAttempt > 6UL * 3600000UL) {
+  if (staUp && cfg.blocklistUrl.length() && now - bootMs > 600000UL &&
+      now - lastListCheck > 3600000UL &&
+      (!lastListAttempt || now - lastListAttempt > 6UL * 3600000UL)) {
     lastListCheck = now;
     unsigned long updated = 0;
     if (prefs.begin("xoads", true)) {
@@ -2187,7 +2758,8 @@ void loop() {
     }
     time_t t = time(nullptr);
     bool due = t > 1700000000 &&
-               (updated > (unsigned long)t + 86400UL ||  // clock was wrong then
+               (updated == 0 ||
+                updated > (unsigned long)t + 86400UL ||  // clock was wrong then
                 (unsigned long)t - updated > 7UL * 86400UL);
     if (due) {
       lastListAttempt = now;

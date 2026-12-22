@@ -64,7 +64,8 @@ label{font-size:13px;color:#94a3b8}.row{display:flex;gap:8px;flex-wrap:wrap}
 <div class="card"><h3 data-i18n="config"></h3>
 <label data-i18n="upstream1"></label><input id="up1">
 <label data-i18n="upstream2"></label><input id="up2">
-<label><input type="checkbox" id="doh" style="width:auto"> <span data-i18n="useDoh"></span></label>
+<label><input type="checkbox" id="doh" style="width:auto"> <span data-i18n="useDoh"></span></label><br>
+<label><input type="checkbox" id="dohstrict" style="width:auto"> <span data-i18n="dohStrict"></span></label>
 <label data-i18n="dohUrl"></label><input id="dohurl">
 <p><small data-i18n="dohHint"></small></p>
 <label data-i18n="blockMode"></label><select id="bmode"><option value="0">IP nulo / Null IP (0.0.0.0)</option>
@@ -116,8 +117,8 @@ categories:'Bloquear por categoria',categoriesHint:'Listas curadas dos domínios
 catAdult:'Adulto (pornografia)',catGambling:'Apostas e cassino',catSocial:'Redes sociais',
 catStreaming:'Streaming de vídeo e música',catGames:'Jogos online',catMalware:'Malware e phishing reforçado',
 config:'Configuração',upstream1:'Upstream primário',upstream2:'Upstream secundário',
-useDoh:'Usar DNS-over-HTTPS (mais privado, mais lento)',dohUrl:'URL DoH',
-dohHint:'Certificado TLS validado. Provedores suportados: Quad9, Cloudflare, Google e outros com CA conhecida; URL com CA desconhecida é recusada.',
+useDoh:'Usar DNS-over-HTTPS (mais privado, mais lento)',dohStrict:'DoH estrito (sem fallback pra UDP comum)',dohUrl:'URL DoH',
+dohHint:'Certificado TLS validado. Se o DoH falhar, as consultas caem pra UDP comum e podem vazar em claro — ligue o modo estrito pra impedir isso (falha vira erro). Provedores suportados: Quad9, Cloudflare, Google e outros com CA conhecida.',
 blockMode:'Modo de bloqueio',safeSearch:'SafeSearch + YouTube restrito',
 rebind:'Proteção contra DNS rebinding (recomendado)',
 queryLog:'Registrar consultas recentes (privacidade)',
@@ -176,8 +177,8 @@ categories:'Block by category',categoriesHint:'Curated lists of the best-known d
 catAdult:'Adult (pornography)',catGambling:'Gambling and casino',catSocial:'Social networks',
 catStreaming:'Video and music streaming',catGames:'Online games',catMalware:'Extra malware and phishing',
 config:'Settings',upstream1:'Primary upstream',upstream2:'Secondary upstream',
-useDoh:'Use DNS-over-HTTPS (more private, slower)',dohUrl:'DoH URL',
-dohHint:'TLS certificate is validated. Supported providers: Quad9, Cloudflare, Google and others with a known CA; a URL with an unknown CA is refused.',
+useDoh:'Use DNS-over-HTTPS (more private, slower)',dohStrict:'Strict DoH (no fallback to plain UDP)',dohUrl:'DoH URL',
+dohHint:'TLS certificate is validated. If DoH fails, queries fall back to plain UDP and may leak in clear text — enable strict mode to prevent that (failure becomes an error). Supported providers: Quad9, Cloudflare, Google and others with a known CA.',
 blockMode:'Block mode',safeSearch:'SafeSearch + YouTube Restricted',
 rebind:'DNS rebinding protection (recommended)',
 queryLog:'Log recent queries (privacy)',
@@ -238,7 +239,7 @@ $('langPt').className=l=='pt'?'on':'';$('langEn').className=l=='en'?'on':'';
 if(lastStatus)render(lastStatus)}
 let lastStatus=null;
 let dirty=false;
-const FORM_IDS=['up1','up2','doh','dohurl','bmode','safes','rebind','qlog',
+const FORM_IDS=['up1','up2','doh','dohstrict','dohurl','bmode','safes','rebind','qlog',
 'allow','block','local','blurl','cat1','cat2','cat4','cat8','cat16','cat32'];
 for(const id of FORM_IDS){$(id).addEventListener('input',()=>dirty=true);
 $(id).addEventListener('change',()=>dirty=true)}
@@ -272,7 +273,7 @@ $('sUp').textContent=(s.uptimeSec/3600).toFixed(1);
 $('net').textContent='IP '+s.ip+' · '+t('freeHeap')+' '+Math.round(s.freeHeap/1024)+' KB · SERVFAIL '+s.servfail;
 if(!dirty){for(const k of['up1','up2','dohurl','allow','block','local','blurl'])
 if(document.activeElement!==$(k))$(k).value=s[k]||'';
-$('doh').checked=s.doh;$('safes').checked=s.safes;$('rebind').checked=s.rebind;
+$('doh').checked=s.doh;$('dohstrict').checked=!!s.dohstrict;$('safes').checked=s.safes;$('rebind').checked=s.rebind;
 $('qlog').checked=s.qlog;$('bmode').value=s.bmode;
 for(const bit of[1,2,4,8,16,32])$('cat'+bit).checked=!!(s.cats&bit)}
 $('diag').innerHTML=t('wifiSignal')+': <b>'+s.rssi+' dBm</b> ('+esc(s.ssid)+')<br>'+
@@ -296,10 +297,10 @@ async function act(name,body){$('msg').textContent='...';
 try{const r=await api('/api/'+name,body);$('msg').textContent=msgOf(r);
 await refresh();return r}catch(e){$('msg').textContent=errMsg(e);return null}}
 function catMask(){let m=0;for(const bit of[1,2,4,8,16,32])if($('cat'+bit).checked)m|=bit;return m}
-async function saveCats(){const r=await act('config',{cats:catMask()});if(r&&r.ok!==false){dirty=false;refresh()}}
+async function saveCats(){const r=await act('config',{cats:catMask()});if(r&&r.ok!==false){refresh()}}
 async function allowDomain(d){act('allow-domain',{domain:d})}
 async function save(){const r=await act('config',{up1:$('up1').value,up2:$('up2').value,doh:$('doh').checked,
-dohurl:$('dohurl').value,bmode:+$('bmode').value,safes:$('safes').checked,
+dohstrict:$('dohstrict').checked,dohurl:$('dohurl').value,bmode:+$('bmode').value,safes:$('safes').checked,
 rebind:$('rebind').checked,qlog:$('qlog').checked,cats:catMask(),
 allow:$('allow').value,block:$('block').value,local:$('local').value,blurl:$('blurl').value});
 if(r&&r.ok!==false){dirty=false;refresh()}}
@@ -335,7 +336,7 @@ function backupSummary(d){
 const cats=[[1,'catAdult'],[2,'catGambling'],[4,'catSocial'],[8,'catStreaming'],
 [16,'catGames'],[32,'catMalware']].filter(c=>d.cats&c[0]).map(c=>t(c[1]));
 const lines=[t('sumUp')+': '+(d.up1||'—')+', '+(d.up2||'—'),
-'DoH: '+onOff(d.doh)+(d.dohurl?' ('+d.dohurl+')':''),
+'DoH: '+onOff(d.doh)+(d.dohstrict?' ('+t('dohStrict')+')':'')+(d.dohurl?' ('+d.dohurl+')':''),
 t('sumCats')+': '+(cats.length?cats.join(', '):t('none')),
 t('safeSearch')+': '+onOff(d.safes),t('rebind')+': '+onOff(d.rebind!==false),
 t('queryLog')+': '+onOff(d.qlog),
@@ -397,21 +398,24 @@ small{color:#94a3b8}.warn{border-left:4px solid #f59e0b;padding:8px 12px}.top{di
 <label data-i18n="curPass"></label>
 <input name="curpass" type="password">
 <label data-i18n="adminPass"></label>
-<input name="apass" type="password" minlength="8">
+<input name="apass" type="password" minlength="8" maxlength="128">
+<label data-i18n="adminPass2"></label>
+<input name="apass2" type="password" minlength="8" maxlength="128">
 <label data-i18n="staticIp"></label>
 <input name="sip" placeholder="192.168.1.53">
 <label data-i18n="gateway"></label><input name="gw" placeholder="192.168.1.1">
 <button data-i18n="saveReboot"></button></form>
 <p><small data-i18n="after"></small></p>
+<p><small>⏱ <span id="apLeft">%APLEFT%</span> <span data-i18n="apCloses"></span></small></p>
 </div></main><script>
 const I18N={pt:{intro:'Conecte o aparelho ao seu Wi-Fi de 2,4 GHz (ESP32 não usa 5 GHz) e crie a senha de administrador.',
-ssid:'Nome da rede (SSID)',wifiPass:'Senha do Wi-Fi',curPass:'Senha de administrador atual (só na recuperação de Wi-Fi; deixe vazia na primeira configuração)',adminPass:'Nova senha de administrador (mín. 8; na recuperação, vazia mantém a atual)',
+ssid:'Nome da rede (SSID)',wifiPass:'Senha do Wi-Fi',curPass:'Senha de administrador atual (só na recuperação de Wi-Fi; deixe vazia na primeira configuração)',adminPass:'Nova senha de administrador (mín. 8; acentos ok; na recuperação, vazia mantém a atual)',adminPass2:'Confirmar nova senha',apCloses:'min até esta rede de configuração fechar (reabre com toque curto no botão BOOT ou ciclo de energia)',
 staticIp:'IP fixo (opcional; deixe vazio e reserve no roteador — recomendado)',
 gateway:'Gateway (só se usar IP fixo)',saveReboot:'Salvar e reiniciar',
 setupWarn:'⚠️ Esta página é HTTP (sem criptografia) na rede de configuração, cuja senha é pública e conhecida. Configure logo, perto do aparelho, e não compartilhe a senha de administrador que criar. Uma placa virgem só aceita esta configuração inicial.',
 after:'Depois, aponte o DNS do roteador para o IP deste aparelho e acesse http://xoads.local.'},
 en:{intro:'Connect the device to your 2.4 GHz Wi-Fi (ESP32 does not use 5 GHz) and create the admin password.',
-ssid:'Network name (SSID)',wifiPass:'Wi-Fi password',curPass:'Current admin password (Wi-Fi recovery only; leave empty on first setup)',adminPass:'New admin password (8+; on recovery, empty keeps the current one)',
+ssid:'Network name (SSID)',wifiPass:'Wi-Fi password',curPass:'Current admin password (Wi-Fi recovery only; leave empty on first setup)',adminPass:'New admin password (8+; accents ok; on recovery, empty keeps the current one)',adminPass2:'Confirm new password',apCloses:'min until this setup network closes (reopens with a short BOOT press or power cycle)',
 staticIp:'Static IP (optional; leave empty and reserve it on the router — recommended)',
 gateway:'Gateway (only with a static IP)',saveReboot:'Save and reboot',
 setupWarn:'⚠️ This page is HTTP (unencrypted) on the setup network, whose password is public and well known. Set it up promptly, close to the device, and do not share the admin password you create. A blank board only accepts this initial setup.',

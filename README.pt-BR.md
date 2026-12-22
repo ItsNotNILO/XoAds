@@ -17,6 +17,14 @@ Escrito do zero.
 > candidata **v1.1.1** de correção de bugs (auditoria, ainda não
 > lançada); o kit da release abaixo continua sendo o da v1.1.0.
 >
+> **O instalador do site ainda grava a v1.1.0** até a v1.1.1 ser
+> publicada — regravar uma placa que já está na 1.1.0 **não**
+> atualiza ela. Quando a 1.1.1 sair, atualizar da 1.1.0 vai exigir
+> regravar pelo instalador/USB (mudança de partição, veja abaixo), e
+> essa regravação **apaga o Wi-Fi, a senha de administrador e a
+> blocklist**: você configura a plaquinha de novo e reenvia a
+> blocklist depois.
+>
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
 ## O que ele faz melhor
@@ -30,13 +38,20 @@ Escrito do zero.
   partições mudou (o espaço morto do coredump foi pros slots do app,
   porque a imagem da C3 tinha estourado o slot), então atualizar pra
   1.1.1 exige **regravar uma vez pelo instalador do navegador/USB** —
-  OTA não move partição.
+  OTA não move partição. Essa regravação **apaga o Wi-Fi, a senha de
+  administrador e a blocklist**, então conte com configurar a
+  plaquinha de novo e reenviar a blocklist depois (exporte um backup
+  das configurações antes, se quiser — ele não contém senhas). Até a
+  1.1.1 ser publicada, o instalador do site ainda grava a 1.1.0,
+  então regravar agora não atualiza uma placa na 1.1.0.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
   atualização não corrompe a lista ativa. A lista nova é escrita no slot
   inativo (nunca uma terceira cópia temporária) e o slot antigo é
   apagado depois da troca, então atualizações repetidas sempre cabem na
-  flash. Atualização automática semanal opcional a partir de uma URL.
+  flash. Atualização automática semanal opcional a partir de uma URL
+  (na v1.1.1 ela não precisa mais de 6 horas contínuas ligada pra
+  rodar, então ciclos curtos de energia não deixam ela sem rodar).
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
@@ -47,7 +62,7 @@ Escrito do zero.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
   🎰 apostas (incluindo bets brasileiras), 📱 redes sociais, 🎬 streaming,
   🎮 jogos online e 🦠 malware/phishing reforçado. São listas curadas dos
-  domínios mais conhecidos de cada categoria (438 domínios no total) —
+  domínios mais conhecidos de cada categoria (438 entradas, 433 efetivas) —
   cobertura forte, **não total**: só a lista adulta completa tem dezenas
   de milhares de domínios e não cabe num ESP32. Adulto também força
   SafeSearch e YouTube restrito — e só os hosts reais de busca/vídeo são
@@ -61,15 +76,23 @@ Escrito do zero.
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
   download da blocklist (CAs raiz fixadas de Quad9, Cloudflare, Google,
   Let's Encrypt e Sectigo — CA desconhecida é recusada, sem fallback
-  inseguro) e **proteção contra DNS rebinding** (resposta pública
+  de TLS inseguro) e **proteção contra DNS rebinding** (resposta pública
   apontando pra IP privado é bloqueada, inclusive hints SVCB/HTTPS;
   só registro local exato e item exato da lista de permitir são
   exceção). A sessão expira, tem botão de sair, e dá pra trocar as
-  senhas de administrador e do Wi-Fi pelo painel. Placa virgem expõe
+  senhas de administrador e do Wi-Fi pelo painel. Na v1.1.1, SSID e
+  senhas de Wi-Fi/administrador com acento em UTF-8 (ex. `ç`, `ã`,
+  `é`) funcionam. Placa virgem expõe
   **só o formulário de configuração** (API, OTA e reset ficam
   travados até a senha existir, e o AP de setup fecha em 30 min). O
   painel é **HTTP puro na sua rede local** — as senhas trafegam em
   claro localmente, então nunca faça port-forward dele pra internet.
+- **DNS-over-HTTPS (opcional; comportamento da v1.1.1)**: se o DoH
+  falhar, as consultas caem pra UDP comum pra casa continuar online
+  — mas esse fallback **não é criptografado**, então as consultas
+  podem vazar em claro. Se privacidade importa mais que
+  disponibilidade, ative **"DoH estrito (sem fallback)"** no painel:
+  aí uma falha do DoH não cai pra UDP comum.
 - **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
   este domínio" em 1 clique nas consultas recentes, diagnóstico com
   autoteste (sinal do Wi-Fi, latência do upstream, heap, última
@@ -129,6 +152,13 @@ partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 - ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
 - ESP32 clássica (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
 
+⚠️ **Este kit e o instalador do site ainda são a v1.1.0.** Se a sua
+placa já está na 1.1.0, regravar agora **não** te dá a 1.1.1. Quando
+a 1.1.1 for publicada, a atualização 1.1.0 → 1.1.1 vai exigir essa
+regravação (mudança de partição) e vai apagar o Wi-Fi, a senha de
+administrador e a blocklist — configure a plaquinha de novo e
+reenvie a blocklist depois.
+
 Gravação pelo navegador, sem instalar nada: abra o
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
 no **Chrome ou Edge** do PC (Web Serial; não conte com o Brave), conecte a
@@ -151,8 +181,9 @@ precisa hospedar arquivo nem rodar Python.
    **`XoAds-Setup`** (senha `xoads-setup`).
 2. Conecte nela e abra **http://192.168.4.1** (desligue os dados móveis
    se a página não abrir). Escolha seu Wi-Fi de 2,4 GHz, crie a senha de
-   administrador (8+ caracteres) e salve. Os campos opcionais de IP
-   fixo/gateway podem ficar vazios — reservar o IP no roteador
+   administrador (8+ caracteres) e salve. (Na v1.1.1 o SSID e as
+   senhas de Wi-Fi/administrador podem ter acento em UTF-8.) Os
+   campos opcionais de IP fixo/gateway podem ficar vazios — reservar o IP no roteador
    (próximo passo) é o caminho recomendado. Ela reinicia e entra na
    sua rede.
 3. Descubra o IP dela (lista de clientes do roteador, ou
@@ -218,8 +249,9 @@ Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
 
 ## Blocklist
 
-O firmware vem só com uma lista-semente embutida (79 entradas, 73 efetivas, dos piores
-rastreadores) — a lista completa **não** vai dentro do firmware. O kit
+O firmware vem só com uma lista-semente enxugada dos piores
+rastreadores (na v1.1.1 Xiaomi/MIUI e Sentry não são mais bloqueados
+inteiros) — a lista completa **não** vai dentro do firmware. O kit
 traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
 pelo painel. Para gerar uma nova no PC:
 
@@ -228,17 +260,18 @@ python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
 ```
 
 A OISD small (~69 mil domínios) cabe nos slots A/B de uma flash de 4 MB
-(limite de 75 mil). Listas maiores (AdGuard DNS Filter ~207 mil, HaGeZi
+(limite de 72 mil). Listas maiores (AdGuard DNS Filter ~207 mil, HaGeZi
 Multi ~202 mil) estouram esse limite: o builder poda subdomínios
 redundantes e, se ainda passar, mantém os domínios mais gerais — mas uma
 lista curada do tamanho certo bloqueia melhor que uma gigante truncada.
-O limite de 75 mil é **do firmware**: placa de 8 MB não aumenta.
+O limite de 72 mil é **do firmware**: placa de 8 MB não aumenta.
 Envie o arquivo gerado pelo painel ou hospede numa **URL HTTPS
 pública com CA conhecida** (GitHub raw do seu fork funciona; `http://`
 e HTTPS com certificado próprio, ex. NAS, são **recusados** — use o
 upload pelo painel nesses casos), cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
 blocklist agora**. Com a URL salva, ela se atualiza sozinha uma vez por
-semana. Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
+semana (na v1.1.1, sem precisar de 6 horas contínuas ligada).
+Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
 lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
 > Nota de integridade: o download HTTPS valida o certificado TLS contra
@@ -250,19 +283,27 @@ lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
 Bilíngue (bandeiras 🇧🇷/🇺🇸, português por padrão): estatísticas,
 pausar/retomar (5/30 min), seletores de categoria, upstreams, DoH
-opcional com TLS validado, modo de bloqueio (IP nulo ou NXDOMAIN),
+opcional com TLS validado (fallback pra UDP comum se o DoH falhar —
+as consultas podem vazar em claro — ou "DoH estrito (sem
+fallback)"), modo de bloqueio (IP nulo ou NXDOMAIN),
 SafeSearch/YouTube restrito, interruptor anti-rebinding, listas
 permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
 `*.lab.lan=...`), consultas recentes (opt-in) com liberar em 1 clique,
 diagnóstico com autoteste, backup das configurações (JSON, sem
-senhas; a importação mostra um resumo e é validada com rigor), aviso
-de versão nova (enxerga pré-releases), OTA, sair, troca de senha de
+senhas; a importação mostra um resumo e é validada com rigor — na
+v1.1.1 um backup/config antigo com upstream privado, URL com
+credencial ou fragmento, listas muito longas ou registro local
+público pode ser recusado, com mensagem indicando o campo a
+corrigir), aviso de
+versão nova (enxerga pré-releases), OTA, sair, troca de senha de
 administrador/Wi-Fi, reiniciar e reset de fábrica. Segurar o botão
 **BOOT por 5 s** (depois de 15 s ligada) também reseta tudo. Se o
 Wi-Fi cair, ela continua tentando pra sempre — roteador lento depois
 de apagão não deixa mais a casa sem DNS — e depois de ~45 s também
 reabre a rede `XoAds-Setup` pra você corrigir
-sem resetar — numa placa já configurada esse formulário de recuperação
+sem resetar (na v1.1.1 esse AP de recuperação fecha de novo após um
+timeout e reabre com um ciclo de energia ou pelo botão) — numa placa
+já configurada esse formulário de recuperação
 exige a senha de administrador atual, e o painel/API continuam travados
 até o login (a senha pública do AP não libera nada). Pausar (5/30 min)
 pausa tudo junto: bloqueio, categorias, SafeSearch e proteção contra
@@ -288,6 +329,16 @@ secundário opcional (`9.9.9.9` ou `1.1.1.1`) no roteador mantém a casa
 online nesse caso, ao custo de alguns anúncios poderem vazar por ele no
 uso normal — veja [DNS primário x secundário](#dns-primário-x-secundário).
 De qualquer forma, use uma fonte USB decente.
+
+**Como atualizo da 1.1.0 pra 1.1.1?**
+Ainda não: a 1.1.1 não foi publicada e o instalador do site ainda
+grava a 1.1.0, então regravar agora não atualiza. Quando a 1.1.1
+sair, atualizar exige regravar pelo instalador/USB (OTA não move
+partição), e isso apaga o Wi-Fi, a senha de administrador e a
+blocklist — configure a plaquinha de novo e reenvie a blocklist
+depois. Exporte um backup das configurações antes; se a importação
+for recusada pela validação mais rígida da v1.1.1, a mensagem indica
+o campo a corrigir.
 
 **Precisa de um PC ligado o tempo todo?**
 Não. Só a plaquinha numa fonte USB, ~0,5 W.
