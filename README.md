@@ -23,8 +23,16 @@ Written from scratch.
 
 ## What it does better
 
-- **Web OTA updates** with dual A/B partitions and rollback — no USB cable
-  needed after the first flash.
+- **Web OTA updates** with dual A/B partitions — no USB cable needed
+  after the first flash. OTA requires login + CSRF header, refuses
+  downgrades and invalid images, and a panic-looping image rolls back
+  (the app only marks itself valid after a healthy minute). There is
+  no cryptographic signature: whoever holds the admin password can
+  install firmware, so protect that password. **v1.1.1 note:** the
+  partition table changed (dead coredump space moved into the app
+  slots, because the C3 image had outgrown its slot), so upgrading to
+  1.1.1 requires **one reflash via the browser installer/USB** — OTA
+  cannot move partitions.
 - **Blocklist with A/B slots**: the binary list is validated (magic +
   CRC32 + sort order) before activation, so a power cut mid-update never
   corrupts the active list. The new list is written into the inactive
@@ -34,8 +42,9 @@ Written from scratch.
 - **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
-- **Cache** of 48 full responses with TTL aging and negative caching;
-  20 concurrent queries in flight, secondary-upstream retry after 900 ms
+- **Cache** of 32 full responses with TTL aging and negative caching;
+  20 concurrent queries in flight (max 4 per client, identical queries
+  coalesced), secondary-upstream retry after 900 ms
   and SERVFAIL at 2.8 s, so clients never hang.
 - **Category switches** (all off by default): 🔞 adult, 🎰 gambling
   (including Brazilian betting sites), 📱 social networks, 🎬 streaming,
@@ -46,15 +55,23 @@ Written from scratch.
   YouTube Restricted — and only the real search/video hosts are
   rewritten, never Gmail/Drive. The malware list has no whole-TLD
   entries and does not block security-research sites. The always-allow
-  list always wins.
+  list wins over blocking/categories, but **not** over SafeSearch.
+  Side effects to know: 📱 Social also takes down WhatsApp, Telegram
+  and Discord; 🎮 Games also takes down Steam, Epic, Ubisoft and Riot.
 - **Security**: admin login, CSRF protection, per-client
   rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
   **validated TLS** for DoH/update checks/blocklist downloads (pinned
   root CAs for Quad9, Cloudflare, Google, Let's Encrypt and Sectigo —
   an unknown CA fails closed; there is no insecure fallback) and
   **DNS-rebinding protection** (public answers pointing at private IPs
-  are blocked; local records and the allowlist are exempt). The panel is
-  meant for your LAN only — do not port-forward it to the internet.
+  are blocked, including SVCB/HTTPS hints; only exact-name local
+  records and exact allowlist entries are exempt). Sessions expire,
+  there is a logout button, and admin/Wi-Fi passwords can be changed
+  in the panel. A virgin board exposes **only the setup form** (API,
+  OTA and reset stay locked until the admin password exists, and the
+  setup AP closes after 30 min). The panel is plain **HTTP on your
+  LAN** — passwords travel in clear text locally, so never
+  port-forward it to the internet.
 - **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
   "allow this domain" from recent queries, diagnostics with self-test
   (Wi-Fi signal, upstream latency, heap, last list update), settings
@@ -83,6 +100,10 @@ Other honest limitations:
 - Apps with built-in encrypted DNS (embedded DoH, Android "Private DNS")
   **bypass** the filter. Turn Private DNS off on devices, or block it at
   the router.
+- **No DNS over IPv6 in this version.** On a dual-stack network that
+  advertises an IPv6 DNS server (RDNSS), devices can bypass the filter
+  silently. Disable IPv6 DNS advertisement in the router (or IPv6
+  entirely on the LAN) so devices use the IPv4 DNS you configured.
 - If the board powers off or hangs and it is the **only** DNS configured,
   the house loses name resolution ("no internet") until it comes back.
   The watchdog reboots it within ~30 s if something hangs, and you can
@@ -93,10 +114,9 @@ Other honest limitations:
 
 ## Hardware
 
-Any ESP32 / ESP32-C3 / ESP32-S3 board with Wi-Fi and **4 MB+ flash**
+Any ESP32 classic or ESP32-C3 board with Wi-Fi and **4 MB flash**
 (ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works).
-The release kit and the browser installer cover ESP32 classic and
-ESP32-C3 only; ESP32-S3 is build-from-source for now.
+ESP32-S3 is **not supported** (never tested; no build env).
 Not supported: ESP8266, ESP32-H2 (no Wi-Fi), 2 MB modules.
 You need a USB **data** cable for the first flash.
 
@@ -195,8 +215,8 @@ Quick test: `nslookup doubleclick.net <board-IP>` should answer
 
 ## Blocklist
 
-The firmware ships with only a small seed list (75 of the worst
-trackers) — the full list does **not** live inside the firmware. The kit
+The firmware ships with only a small seed list (79 entries, 73
+ effective after parent coverage, of the worst trackers) — the full list does **not** live inside the firmware. The kit
 includes a ready `blocklist.bin` (OISD small, 69,234 domains) to upload
 from the panel. To build a fresh one on a PC:
 
@@ -208,10 +228,12 @@ OISD small (~69k domains) fits the A/B slots of a 4 MB flash (75k cap).
 Bigger lists (AdGuard DNS Filter ~207k, HaGeZi Multi ~202k) overflow that
 cap: the builder prunes redundant subdomains and, if still over, keeps
 the most general domains — but a curated right-sized list blocks better
-than a giant truncated one. On an 8 MB board, raise `--max` and adjust
-the partitions. Upload the generated file from the panel, or host it
-where the board can download it (raw GitHub file from your fork, a NAS,
-or `python3 -m http.server` for a quick test), paste the URL in the
+than a giant truncated one. The 75k cap is a **firmware limit**: an
+8 MB board does not raise it. Upload the generated file from the
+panel, or host it at a **public HTTPS URL with a known CA** (raw
+GitHub file from your fork works; plain `http://` and self-signed
+HTTPS, e.g. a NAS certificate, are **refused** — use the panel upload
+for those), paste the URL in the
 panel (**Blocklist URL**) and click **Update blocklist now**. With the
 URL saved, it auto-updates once a week. The builder accepts hosts,
 AdGuard (`||domain^`) and plain domain lists; `--allow domain` excludes
@@ -230,9 +252,13 @@ TLS, blocking mode (null IP or NXDOMAIN), SafeSearch/restricted
 YouTube, anti-rebinding toggle, always-allow / always-block lists,
 local records (`nas.lan=192.168.1.10`, `*.lab.lan=...`), recent
 queries (opt-in) with one-click allow, diagnostics + self-test,
-settings backup (JSON, no passwords), new-version banner, OTA, reboot
-and factory reset. Holding **BOOT for 5 s** also resets everything. If Wi-Fi drops
-for more than 60 s, the board reopens the `XoAds-Setup` network so you
+settings backup (JSON, no passwords; import shows a summary and is
+strictly validated), new-version banner (sees pre-releases), OTA,
+logout, admin/Wi-Fi password change, reboot and factory reset.
+Holding **BOOT for 5 s** (after 15 s uptime) also resets everything.
+If Wi-Fi drops, the board keeps retrying forever — a slow router
+after a power cut no longer strands the house — and after ~45 s it
+also reopens the `XoAds-Setup` network so you
 can fix it without a reset — on an already-configured board that
 recovery form requires the current admin password, and the panel/API
 stay locked until login (the public AP password unlocks nothing).
@@ -246,8 +272,10 @@ No. DNS is only used when opening the game/logging in; the match itself
 doesn't use DNS, so ping and gameplay are untouched.
 
 **Steam, Epic, Ubisoft downloads?**
-Normal, full speed. Downloads come from CDNs that aren't on the blocklist,
-and DNS is only involved at the start.
+Normal, full speed — **with the 🎮 Games category off**. Turn Games on
+and Steam/Epic/Ubisoft/Riot are blocked on purpose. Downloads come
+from CDNs that aren't on the blocklist, and DNS is only involved at
+the start.
 
 **What if the board goes down?**
 The watchdog reboots it within ~30 s if it hangs. If it stays down
@@ -269,13 +297,16 @@ With [PlatformIO](https://platformio.org/install) installed:
 ```bash
 pio run -e esp32dev -t upload      # classic ESP32 (DevKit v1)
 pio run -e esp32-c3 -t upload      # ESP32-C3
-pio run -e esp32-s3 -t upload      # ESP32-S3
 pio device monitor                 # serial log (115200)
 ```
 
 After the first flash, updates go through the web panel (OTA):
-`pio run -e esp32dev` produces `.pio/build/esp32dev/firmware.bin`; upload
-it under **System → Update firmware** in the panel.
+`pio run -e esp32dev` produces `.pio/build/esp32dev/firmware.bin`;
+rename it with the version (`firmware-esp32-v1.1.1.bin` — OTA refuses
+downgrades and unnamed files) and upload it under **System → Update
+firmware**. The build fails if the image exceeds the OTA slot.
+PlatformIO platform is pinned (`espressif32@9.0.0`) for reproducible
+builds; both boards build by default.
 
 Host tests (DNS parser/hash/CRC, no board needed):
 

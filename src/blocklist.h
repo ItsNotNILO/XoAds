@@ -5,9 +5,12 @@
 // Blocklist storage format (produced by tools/build_blocklist.py):
 //   header 16 bytes: magic "DBLK1\0\0\0", u32le count, u32le crc32(payload)
 //   payload: count * u64le FNV-1a hashes of normalized domains, sorted.
-// Lookup: 16 KB Bloom filter in RAM rejects ~99% of clean domains without
-// touching flash; Bloom hits are confirmed by binary search in the file,
-// so false positives never block a clean domain.
+// Lookup: 32 KB Bloom filter in RAM (3 hashes; at 69k domains ~16% of
+// clean suffixes false-positive into a flash binary search — measured
+// math; the old 16 KB/4-hash filter was saturated at ~60%, and 48 KB
+// overflowed classic ESP32 DRAM). Bloom hits are
+// confirmed by binary search in the file, so false positives never
+// block a clean domain.
 // Updates are A/B with a two-copy ceiling: the new list is written into
 // the INACTIVE slot (never a third temp file — active+inactive+temp
 // overflowed the 1.25 MB LittleFS partition and the 3rd update failed),
@@ -19,6 +22,7 @@
 class Blocklist {
  public:
   bool begin();                       // mount LittleFS, open active file, build Bloom
+  const char* storageError() const { return storageError_; }
   uint32_t count() const { return count_; }
   bool containsDomain(const char* domain);  // suffix semantics (see dnsutil)
   bool containsHash(uint64_t h);
@@ -39,8 +43,9 @@ class Blocklist {
   File file_;
   uint32_t count_ = 0;
   char activePath_[16] = "/block_a.bin";
-  static constexpr size_t kBloomBytes = 16 * 1024;
-  uint8_t bloom_[kBloomBytes] = {0};
+  static constexpr size_t kBloomBytes = 32 * 1024;
+  uint8_t* bloom_ = nullptr;  // heap: classic DRAM segment is tight
+  char storageError_[96] = "";
 };
 
 extern Blocklist gBlocklist;

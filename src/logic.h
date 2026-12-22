@@ -127,6 +127,7 @@ static const char kCatMalware[] =
   "getlinkinfo.com wheregoes.com urlex.org";
 
 inline bool blobMatch(const char* blob, const char* domain) {
+  size_t dl = strlen(domain);
   const char* p = blob;
   while (*p) {
     while (*p == ' ') p++;
@@ -134,7 +135,6 @@ inline bool blobMatch(const char* blob, const char* domain) {
     const char* start = p;
     while (*p && *p != ' ') p++;
     size_t len = (size_t)(p - start);
-    size_t dl = strlen(domain);
     if (len && dl >= len && strncmp(domain + dl - len, start, len) == 0 &&
         (dl == len || domain[dl - len - 1] == '.'))
       return true;
@@ -165,12 +165,22 @@ inline int categoryCount(uint8_t bit) {
 }
 
 // --- anti DNS-rebinding -------------------------------------------------
+// "Private" here means: not a legitimate public unicast answer for a
+// public name. Includes reserved/documentation/multicast/benchmarking
+// ranges an attacker could otherwise smuggle past the check.
 inline bool isPrivateIPv4(const uint8_t ip[4]) {
-  return ip[0] == 0 || ip[0] == 10 || ip[0] == 127 ||
-         (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
-         (ip[0] == 192 && ip[1] == 168) ||
-         (ip[0] == 169 && ip[1] == 254) ||
-         (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127);  // CGNAT
+  if (ip[0] == 0 || ip[0] == 10 || ip[0] == 127) return true;
+  if (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) return true;
+  if (ip[0] == 192 && ip[1] == 168) return true;
+  if (ip[0] == 169 && ip[1] == 254) return true;              // link-local
+  if (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127) return true;  // CGNAT
+  if (ip[0] == 192 && ip[1] == 0 && ip[2] == 0) return true;  // 192.0.0.0/24
+  if (ip[0] == 192 && ip[1] == 0 && ip[2] == 2) return true;  // TEST-NET-1
+  if (ip[0] == 198 && ip[1] == 51 && ip[2] == 100) return true;  // TEST-NET-2
+  if (ip[0] == 203 && ip[1] == 0 && ip[2] == 113) return true;   // TEST-NET-3
+  if (ip[0] == 198 && (ip[1] & 0xFE) == 18) return true;     // benchmarking
+  if (ip[0] >= 224) return true;                              // multicast/reserved
+  return false;
 }
 inline bool isPrivateIPv6(const uint8_t ip[16]) {
   bool loopback = true, unspecified = true;
@@ -179,38 +189,155 @@ inline bool isPrivateIPv6(const uint8_t ip[16]) {
     if (ip[i] != 0) unspecified = false;
   }
   if (loopback || unspecified) return true;
-  if ((ip[0] & 0xFE) == 0xFC) return true;              // fc00::/7 ULA
+  if ((ip[0] & 0xFE) == 0xFC) return true;                    // fc00::/7 ULA
   if (ip[0] == 0xFE && (ip[1] & 0xC0) == 0x80) return true;  // fe80::/10
-  // IPv4-mapped ::ffff:a.b.c.d
-  bool mapped = true;
-  for (int i = 0; i < 10; i++) if (ip[i] != 0) mapped = false;
-  if (mapped && ip[10] == 0xFF && ip[11] == 0xFF) return isPrivateIPv4(ip + 12);
+  if ((ip[0] & 0xFF) == 0xFF) return true;                    // multicast
+  if (ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0x0D && ip[3] == 0xB8)
+    return true;                                              // documentation
+  if (ip[0] == 0xFE && (ip[1] & 0xC0) == 0xC0) return true;  // site-local (dep.)
+  // IPv4-mapped ::ffff:a.b.c.d and NAT64 64:ff9b::/96 embed an IPv4.
+  bool headZero = true;
+  for (int i = 0; i < 10; i++) if (ip[i] != 0) headZero = false;
+  if (headZero && ip[10] == 0xFF && ip[11] == 0xFF) return isPrivateIPv4(ip + 12);
+  if (ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xFF && ip[3] == 0x9B)
+    return isPrivateIPv4(ip + 12);
+  // 6to4 2002::/16 embeds the IPv4 in bytes 2..5.
+  if (ip[0] == 0x20 && ip[1] == 0x02) return isPrivateIPv4(ip + 2);
+  // Teredo 2001:0000::/32: server IPv4 in bytes 4..7.
+  if (ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0 && ip[3] == 0)
+    return isPrivateIPv4(ip + 4);
   return false;
 }
-// True if any A/AAAA answer in the packet points at a private address.
-inline bool answerHasPrivateAddress(const uint8_t* pkt, size_t len) {
+
+// Walk every RR in a response. Returns false on ANY structural problem
+// (counts not matching the bytes, rdlen overrun, bad names, ...): callers
+// fail closed instead of inspecting a prefix and waving the rest through.
+// `visit(type, rdata, rdlen, pkt, rdataOffset, ctx)` returns false to stop
+// early with *stopped set. OPT (41) records are validated but not visited.
+typedef bool (*RrVisitor)(uint16_t type, const uint8_t* rd, uint16_t rdlen,
+                          const uint8_t* pkt, size_t pktLen, size_t rdOff,
+                          void* ctx);
+inline bool walkResponseRRs(const uint8_t* pkt, size_t len, RrVisitor visit,
+                            void* ctx, bool* stopped) {
   using namespace dnsutil;
+  if (stopped) *stopped = false;
   if (len < 12) return false;
   size_t pos = 12;
-  uint16_t qd = get16(pkt + 4);
-  for (int i = 0; i < qd; i++) {
+  uint32_t qd = get16(pkt + 4);
+  for (uint32_t i = 0; i < qd; i++) {
     int n = skipName(pkt, len, pos);
     if (n < 0 || (size_t)n + 4 > len) return false;
     pos = (size_t)n + 4;
   }
-  uint16_t total = get16(pkt + 6) + get16(pkt + 8) + get16(pkt + 10);
-  for (int i = 0; i < total; i++) {
+  uint32_t total = (uint32_t)get16(pkt + 6) + get16(pkt + 8) + get16(pkt + 10);
+  for (uint32_t i = 0; i < total; i++) {
     int n = skipName(pkt, len, pos);
     if (n < 0 || (size_t)n + 10 > len) return false;
     pos = (size_t)n;
     uint16_t type = get16(pkt + pos), rdlen = get16(pkt + pos + 8);
-    const uint8_t* rd = pkt + pos + 10;
     if (pos + 10 + rdlen > len) return false;
-    if (type == 1 && rdlen == 4 && isPrivateIPv4(rd)) return true;
-    if (type == 28 && rdlen == 16 && isPrivateIPv6(rd)) return true;
+    if (type != 41 && visit &&
+        !visit(type, pkt + pos + 10, rdlen, pkt, len, pos + 10, ctx)) {
+      if (stopped) *stopped = true;
+      return true;
+    }
     pos += 10 + rdlen;
   }
-  return false;
+  return true;
+}
+struct PrivateScan { bool found; };
+inline bool privateVisitor(uint16_t type, const uint8_t* rd, uint16_t rdlen,
+                           const uint8_t* pkt, size_t len, size_t rdOff,
+                           void* ctx) {
+  PrivateScan* scan = (PrivateScan*)ctx;
+  if (type == 1) {  // A
+    if (rdlen != 4) { scan->found = true; return false; }
+    if (isPrivateIPv4(rd)) { scan->found = true; return false; }
+  } else if (type == 28) {  // AAAA
+    if (rdlen != 16) { scan->found = true; return false; }
+    if (isPrivateIPv6(rd)) { scan->found = true; return false; }
+  } else if (type == 64 || type == 65) {  // SVCB / HTTPS
+    // SvcParams ipv4hint (4) / ipv6hint (6) can smuggle a private
+    // address past an A/AAAA-only check; AliasMode target is checked
+    // by the cloaking visitor. Malformed params fail closed.
+    if (rdlen < 3) { scan->found = true; return false; }
+    char target[256];
+    int end = dnsutil::parseName(pkt, len, rdOff + 2, target, sizeof(target));
+    if (end < 0 || (size_t)end > rdOff + rdlen) { scan->found = true; return false; }
+    size_t pos = (size_t)end, limit = rdOff + rdlen;
+    uint16_t lastKey = 0;
+    bool first = true;
+    while (pos < limit) {
+      if (pos + 4 > limit) { scan->found = true; return false; }
+      uint16_t key = dnsutil::get16(pkt + pos);
+      uint16_t vlen = dnsutil::get16(pkt + pos + 2);
+      pos += 4;
+      if (pos + vlen > limit) { scan->found = true; return false; }
+      if (!first && key <= lastKey) { scan->found = true; return false; }
+      first = false; lastKey = key;
+      if (key == 4) {
+        if (vlen == 0 || vlen % 4) { scan->found = true; return false; }
+        for (size_t i = 0; i < vlen; i += 4)
+          if (isPrivateIPv4(pkt + pos + i)) { scan->found = true; return false; }
+      } else if (key == 6) {
+        if (vlen == 0 || vlen % 16) { scan->found = true; return false; }
+        for (size_t i = 0; i < vlen; i += 16)
+          if (isPrivateIPv6(pkt + pos + i)) { scan->found = true; return false; }
+      }
+      pos += vlen;
+    }
+  }
+  return true;
+}
+// True if any A/AAAA/SVCB-hint answer points at a private address, or the
+// packet is structurally malformed (fail closed).
+inline bool answerHasPrivateAddress(const uint8_t* pkt, size_t len) {
+  PrivateScan scan{false};
+  if (!walkResponseRRs(pkt, len, privateVisitor, &scan, nullptr)) return true;
+  return scan.found;
+}
+// Alias targets (CNAME / SVCB AliasMode+ServiceMode target) handed to a
+// predicate; true if the predicate flags any, or packet is malformed.
+struct AliasScan {
+  bool (*flag)(const char* target, void* ctx);
+  void* ctx;
+  bool found;
+};
+inline bool aliasVisitor(uint16_t type, const uint8_t* rd, uint16_t rdlen,
+                         const uint8_t* pkt, size_t len, size_t rdOff,
+                         void* vctx) {
+  (void)rd;
+  AliasScan* scan = (AliasScan*)vctx;
+  char target[256];
+  if (type == 5) {  // CNAME
+    if (dnsutil::parseName(pkt, len, rdOff, target, sizeof(target)) < 0) {
+      scan->found = true; return false;
+    }
+    if (scan->flag(target, scan->ctx)) { scan->found = true; return false; }
+  } else if (type == 64 || type == 65) {  // SVCB / HTTPS target name
+    if (rdlen < 3 ||
+        dnsutil::parseName(pkt, len, rdOff + 2, target, sizeof(target)) < 0) {
+      scan->found = true; return false;
+    }
+    if (target[0] && scan->flag(target, scan->ctx)) {
+      scan->found = true; return false;
+    }
+  }
+  return true;
+}
+inline bool answerHasFlaggedAlias(const uint8_t* pkt, size_t len,
+                                  bool (*flag)(const char*, void*), void* ctx) {
+  AliasScan scan{flag, ctx, false};
+  if (!walkResponseRRs(pkt, len, aliasVisitor, &scan, nullptr)) return true;
+  return scan.found;
+}
+// Structural sanity for an upstream response before it is relayed/cached.
+inline bool validResponsePacket(const uint8_t* pkt, size_t len) {
+  if (len < 12) return false;
+  uint16_t flags = dnsutil::get16(pkt + 2);
+  if (!(flags & 0x8000)) return false;              // QR
+  if (flags & 0x7800) return false;                 // opcode must be 0
+  return walkResponseRRs(pkt, len, nullptr, nullptr, nullptr);
 }
 
 // --- version comparison ("v1.2.3" / "1.2") -------------------------------
@@ -248,16 +375,74 @@ inline bool validIPv4(const char* s) {
     return *p == 0 && parts == 4;
   }
 }
+inline bool parseIPv4(const char* s, uint8_t ip[4]) {
+  if (!s || !*s) return false;
+  int parts = 0;
+  const char* p = s;
+  while (true) {
+    if (*p < '0' || *p > '9') return false;
+    if (p[0] == '0' && p[1] >= '0' && p[1] <= '9') return false;  // no octal games
+    long v = strtol(p, (char**)&p, 10);
+    if (v > 255) return false;
+    ip[parts++] = (uint8_t)v;
+    if (*p == '.') { p++; if (parts == 4) return false; continue; }
+    return *p == 0 && parts == 4;
+  }
+}
+// Upstream must be a public unicast resolver address: never loopback,
+// private, CGNAT, multicast, 0.0.0.0 or broadcast (self-loop / SSRF-ish
+// misconfiguration). The caller also rejects the device's own IP.
+inline bool validUpstreamIPv4(const char* s) {
+  uint8_t ip[4];
+  return parseIPv4(s, ip) && !isPrivateIPv4(ip);
+}
+inline bool validNetmask(const char* s) {
+  uint8_t ip[4];
+  if (!parseIPv4(s, ip)) return false;
+  uint32_t m = (uint32_t(ip[0]) << 24) | (uint32_t(ip[1]) << 16) |
+               (uint32_t(ip[2]) << 8) | ip[3];
+  if (m == 0 || m == 0xFFFFFFFFu) return false;
+  uint32_t inv = ~m;
+  return (inv & (inv + 1)) == 0;  // contiguous ones then zeros
+}
+// HTTPS URL for DoH/blocklist fetches. Anti-SSRF: no userinfo, no
+// controls/CR-LF (header injection), no private/loopback IP host, host
+// must be a real domain or a public IP, port if present must be sane.
+// Redirects are re-validated by the caller (no auto-follow to http).
 inline bool validHttpsUrl(const char* s) {
-  if (!s) return false;
+  if (!s || strlen(s) > 255) return false;
   if (strncmp(s, "https://", 8) != 0) return false;
+  for (const char* p = s; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    if (c <= 0x20 || c == 0x7F || c == '"' || c == '\'' || c == '<' ||
+        c == '>' || c == '\\' || c == '`' || c == '^' || c == '{' ||
+        c == '}' || c == '|' || c == '#')
+      return false;
+  }
   const char* host = s + 8;
-  if (!*host) return false;
-  for (const char* p = host; *p; p++)
-    if (*p == ' ' || *p == '"' || *p == '\'' || *p == '<' || *p == '>') return false;
   const char* slash = strchr(host, '/');
-  size_t hostLen = slash ? (size_t)(slash - host) : strlen(host);
-  return hostLen >= 4 && memchr(host, '.', hostLen) != nullptr;
+  const char* qmark = strchr(host, '?');
+  const char* hostEnd = slash ? slash : (qmark ? qmark : host + strlen(host));
+  if (hostEnd == host) return false;
+  // userinfo ("https://user@host/") would leak credentials into status
+  // and backups and confuse host parsing: refuse outright.
+  for (const char* p = host; p < hostEnd; p++) if (*p == '@') return false;
+  char hostBuf[256];
+  size_t hostLen = (size_t)(hostEnd - host);
+  if (hostLen >= sizeof(hostBuf)) return false;
+  memcpy(hostBuf, host, hostLen); hostBuf[hostLen] = 0;
+  char* colon = strchr(hostBuf, ':');
+  if (colon) {
+    *colon = 0;
+    const char* port = colon + 1;
+    if (!*port) return false;
+    long v = strtol(port, (char**)&port, 10);
+    if (*port || v < 1 || v > 65535) return false;
+  }
+  uint8_t ip[4];
+  if (parseIPv4(hostBuf, ip)) return !isPrivateIPv4(ip);
+  char norm[256];
+  return dnsutil::normalizeDomain(hostBuf, norm, sizeof(norm));
 }
 // Manual allow/block lists. Canonical form is comma-separated normalized
 // domains. Semicolons/newlines typed by the owner are normalized to commas
@@ -265,7 +450,7 @@ inline bool validHttpsUrl(const char* s) {
 // Returns false on any token that is not a plausible domain.
 inline bool normalizeDomainList(const char* in, char* out, size_t outSize) {
   if (!in || !out || outSize < 2) return false;
-  if (strlen(in) >= 1024) return false;
+  if (strlen(in) >= 512) return false;
   out[0] = 0;
   size_t outLen = 0;
   const char* p = in;
@@ -289,7 +474,7 @@ inline bool normalizeDomainList(const char* in, char* out, size_t outSize) {
   return true;
 }
 inline bool validDomainList(const char* s) {
-  char buf[1024];
+  char buf[512];
   return normalizeDomainList(s, buf, sizeof(buf));
 }
 
@@ -360,12 +545,14 @@ inline bool responseMatchesQuery(const uint8_t* pkt, size_t len, uint16_t id,
 // are never cached; NXDOMAIN/NODATA get a short negative TTL; truncated
 // answers are never cached.
 inline uint32_t cacheTtlSeconds(uint16_t flags, uint16_t answerCount,
-                                uint32_t minTtl) {
+                                uint32_t minTtl, uint32_t soaTtl = 0) {
   if (flags & 0x0200) return 0;                       // TC
   uint16_t rcode = flags & 0xF;
-  if (rcode == 3) return 60;                          // NXDOMAIN (negative)
+  // Negative answers honor the SOA TTL (capped), defaulting to 60 s.
+  uint32_t neg = soaTtl ? (soaTtl > 3600 ? 3600 : soaTtl) : 60;
+  if (rcode == 3) return neg;                         // NXDOMAIN (negative)
   if (rcode != 0) return 0;                           // SERVFAIL/REFUSED/...
-  if (answerCount == 0) return 60;                    // NODATA (negative)
+  if (answerCount == 0) return neg;                   // NODATA (negative)
   if (minTtl == 0) return 0;
   return minTtl > 86400 ? 86400 : minTtl;
 }
@@ -391,12 +578,160 @@ inline size_t clientUdpLimit(const uint8_t* q, size_t len) {
     uint16_t rdlen = get16(q + pos + 8);
     if (type == 41) {  // OPT: class field = requestor UDP payload size
       if (cls < 512) return 512;
-      return cls > 4096 ? 4096 : cls;
+      return cls > 1232 ? 1232 : cls;  // anti-amplification ceiling
     }
     pos += 10 + rdlen;
     if (pos > len) return 512;
   }
   return 512;
+}
+
+
+// --- strict flat-JSON object parser ---------------------------------------
+// Backup/config payloads are flat objects. The old substring extraction
+// let a duplicated, nested or escaped key inside a shared backup win over
+// the visible field (trojan backup -> attacker upstreams). This parser
+// rejects duplicates, nested objects/arrays, trailing garbage, bad
+// escapes and unescaped controls; unknown keys are reported to the caller
+// via the field list so it can refuse them.
+struct JsonField {
+  char key[24];
+  char value[640];   // unescaped string value ("" for non-strings)
+  long num;
+  bool boolean;
+  uint8_t kind;       // 0 string, 1 number, 2 bool, 3 null
+};
+inline const JsonField* jsonFind(const JsonField* f, int n, const char* key) {
+  for (int i = 0; i < n; i++) if (strcmp(f[i].key, key) == 0) return &f[i];
+  return nullptr;
+}
+inline int parseFlatJson(const char* s, JsonField* fields, int maxFields) {
+  if (!s) return -1;
+  const char* p = s;
+  auto ws = [&]() { while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++; };
+  auto parseString = [&](char* out, size_t outSize) -> bool {
+    if (*p != '"') return false;
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"') {
+      unsigned char c = (unsigned char)*p;
+      if (c < 0x20) return false;
+      char decoded;
+      if (c == '\\') {
+        p++;
+        switch (*p) {
+          case '"': decoded = '"'; break;
+          case '\\': decoded = '\\'; break;
+          case '/': decoded = '/'; break;
+          case 'b': decoded = '\b'; break;
+          case 'f': decoded = '\f'; break;
+          case 'n': decoded = '\n'; break;
+          case 'r': decoded = '\r'; break;
+          case 't': decoded = '\t'; break;
+          case 'u': {
+            unsigned v = 0;
+            for (int i = 0; i < 4; i++) {
+              char h = p[1 + i];
+              v <<= 4;
+              if (h >= '0' && h <= '9') v |= (unsigned)(h - '0');
+              else if (h >= 'a' && h <= 'f') v |= (unsigned)(h - 'a' + 10);
+              else if (h >= 'A' && h <= 'F') v |= (unsigned)(h - 'A' + 10);
+              else return false;
+            }
+            p += 4;
+            if (v == 0 || v > 0x7F) return false;  // ASCII fields only
+            decoded = (char)v;
+            break;
+          }
+          default: return false;
+        }
+        p++;
+      } else {
+        if (c > 0x7F) return false;  // payloads are ASCII (domains/URLs/IPs)
+        decoded = (char)c;
+        p++;
+      }
+      if (n + 1 >= outSize) return false;
+      out[n++] = decoded;
+    }
+    if (*p != '"') return false;
+    p++;
+    out[n] = 0;
+    return true;
+  };
+  ws();
+  if (*p != '{') return -1;
+  p++;
+  ws();
+  int count = 0;
+  if (*p == '}') {
+    p++; ws();
+    return *p == 0 ? 0 : -1;
+  }
+  while (true) {
+    if (count >= maxFields) return -1;
+    JsonField& f = fields[count];
+    f.value[0] = 0; f.num = 0; f.boolean = false; f.kind = 0;
+    ws();
+    if (!parseString(f.key, sizeof(f.key))) return -1;
+    for (int i = 0; i < count; i++)
+      if (strcmp(fields[i].key, f.key) == 0) return -1;  // duplicate key
+    ws();
+    if (*p != ':') return -1;
+    p++;
+    ws();
+    if (*p == '"') {
+      f.kind = 0;
+      if (!parseString(f.value, sizeof(f.value))) return -1;
+    } else if (strncmp(p, "true", 4) == 0) {
+      f.kind = 2; f.boolean = true; p += 4;
+    } else if (strncmp(p, "false", 5) == 0) {
+      f.kind = 2; f.boolean = false; p += 5;
+    } else if (strncmp(p, "null", 4) == 0) {
+      f.kind = 3; p += 4;
+    } else if (*p == '-' || (*p >= '0' && *p <= '9')) {
+      char* end = nullptr;
+      long v = strtol(p, &end, 10);
+      if (end == p || *end == '.' || *end == 'e' || *end == 'E') return -1;
+      f.kind = 1; f.num = v; p = end;
+    } else {
+      return -1;  // nested object/array or garbage: refused
+    }
+    count++;
+    ws();
+    if (*p == ',') { p++; continue; }
+    if (*p == '}') { p++; break; }
+    return -1;
+  }
+  ws();
+  return *p == 0 ? count : -1;
+}
+
+// --- token bucket rate limiting -------------------------------------------
+// Replaces the fixed-window counter (600-query bursts at window edges,
+// slot-0 eviction resetting strangers). Tokens refill continuously;
+// burst is capped at one second of rate.
+struct TokenBucket {
+  uint32_t ip = 0;
+  uint32_t tokensMilli = 0;
+  uint32_t lastMs = 0;
+  uint32_t lastUseMs = 0;
+};
+inline bool bucketAllow(TokenBucket& b, uint32_t nowMs, uint32_t ratePerSec) {
+  uint32_t cap = ratePerSec * 1000;
+  if (b.lastMs == 0 && b.tokensMilli == 0) {
+    b.tokensMilli = cap;
+  } else {
+    uint32_t elapsed = nowMs - b.lastMs;
+    uint64_t refill = (uint64_t)elapsed * ratePerSec;  // milli-tokens
+    uint64_t t = (uint64_t)b.tokensMilli + refill;
+    b.tokensMilli = t > cap ? cap : (uint32_t)t;
+  }
+  b.lastMs = nowMs;
+  b.lastUseMs = nowMs;
+  if (b.tokensMilli < 1000) return false;
+  b.tokensMilli -= 1000;
+  return true;
 }
 
 }  // namespace xoads

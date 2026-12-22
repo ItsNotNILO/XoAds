@@ -17,15 +17,17 @@ static uint64_t rd64le(const uint8_t* p) {
 }
 
 void Blocklist::bloomAdd(uint64_t h) {
+  if (!bloom_) return;
   uint32_t a = (uint32_t)h, b = (uint32_t)(h >> 32) | 1;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     uint32_t bit = (a + i * b) % (kBloomBytes * 8);
     bloom_[bit >> 3] |= 1 << (bit & 7);
   }
 }
 bool Blocklist::bloomMaybe(uint64_t h) const {
+  if (!bloom_) return true;  // no filter: confirm everything in flash
   uint32_t a = (uint32_t)h, b = (uint32_t)(h >> 32) | 1;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     uint32_t bit = (a + i * b) % (kBloomBytes * 8);
     if (!(bloom_[bit >> 3] & (1 << (bit & 7)))) return false;
   }
@@ -62,7 +64,8 @@ bool Blocklist::validateFile(const char* path, uint32_t* countOut) {
 
 bool Blocklist::openActive() {
   if (file_) file_.close();
-  memset(bloom_, 0, sizeof(bloom_));
+  if (!bloom_) bloom_ = (uint8_t*)calloc(1, kBloomBytes);
+  if (bloom_) memset(bloom_, 0, kBloomBytes);
   count_ = 0;
   uint32_t count = 0;
   if (!validateFile(activePath_, &count)) return false;
@@ -73,7 +76,14 @@ bool Blocklist::openActive() {
   file_.seek(kHeader);
   for (uint32_t i = 0; i < count;) {
     int want = (int)min<uint32_t>(sizeof(buf), (count - i) * 8);
-    if (file_.read(buf, want) != want) break;
+    if (file_.read(buf, want) != want) {
+      // Incomplete Bloom would silently un-block a subset of the list:
+      // fail the whole open instead of declaring success.
+      file_.close();
+      count_ = 0;
+      if (bloom_) memset(bloom_, 0, kBloomBytes);
+      return false;
+    }
     for (int j = 0; j < want; j += 8) bloomAdd(rd64le(buf + j));
     i += want / 8;
   }
@@ -81,7 +91,20 @@ bool Blocklist::openActive() {
 }
 
 bool Blocklist::begin() {
-  if (!LittleFS.begin(true)) return false;  // format on first boot
+  storageError_[0] = 0;
+  if (!LittleFS.begin(false)) {
+    // Mount failed. This partition holds ONLY the replaceable blocklist
+    // (config/passwords live in NVS), so formatting is the recovery —
+    // but say so loudly instead of silently eating the list.
+    snprintf(storageError_, sizeof(storageError_),
+             "LittleFS mount failed; blocklist partition formatted, "
+             "re-upload blocklist.bin");
+    if (!LittleFS.begin(true)) {
+      snprintf(storageError_, sizeof(storageError_),
+               "LittleFS unavailable; seed list only");
+      return false;
+    }
+  }
   LittleFS.remove("/block_tmp.bin");        // legacy temp from <=1.1.0
   Preferences p;
   p.begin("xoads", true);
@@ -123,8 +146,17 @@ bool Blocklist::activateFile(const char* path) {
     return false;
   }
   Preferences p;
-  p.begin("xoads", false);
-  p.putChar("blslot", activePath_[7]);
+  if (!p.begin("xoads", false) || p.putChar("blslot", activePath_[7]) != 1) {
+    // Could not persist the flip: roll back so RAM and flash agree.
+    p.end();
+    LittleFS.remove(path);
+    strncpy(activePath_, oldPath, sizeof(activePath_) - 1);
+    activePath_[sizeof(activePath_) - 1] = 0;
+    openActive();
+    snprintf(storageError_, sizeof(storageError_),
+             "NVS write failed; previous blocklist kept");
+    return false;
+  }
   p.putUInt("blcount", count);
   p.putULong("blupdated", (unsigned long)time(nullptr));
   p.end();

@@ -60,8 +60,13 @@ inline bool normalizeDomain(const char* in, char* out, size_t outSize) {
     c = (char)tolower((unsigned char)c);
     bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
     if (!ok) return false;
-    if (c == '.') { if (labelStart) return false; dot = true; labelStart = true; labelLen = 0; }
-    else { labelStart = false; if (++labelLen > 63) return false; }
+    if (c == '.') {
+      if (labelStart || (n && out[n - 1] == '-')) return false;
+      dot = true; labelStart = true; labelLen = 0;
+    } else {
+      if (labelStart && c == '-') return false;
+      labelStart = false; if (++labelLen > 63) return false;
+    }
     out[n++] = c;
   }
   while (n && out[n - 1] == '.') n--;  // FQDN trailing dot is fine
@@ -86,6 +91,10 @@ inline bool suffixMatch(const char* domain, const char* entry) {
 
 // Parse a (possibly compressed) DNS name at `offset` into dotted form.
 // Returns offset just past the name in the original packet, or -1 on error.
+// Strict on purpose: labels may only contain [a-z0-9_-]. A raw NUL, dot or
+// control byte inside a label previously truncated C-string handling and
+// let a LAN client poison the cache under a different name than the one
+// the upstream resolved. Compression pointers must point backwards.
 inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
   size_t pos = offset, outLen = 0;
   int next = -1, jumps = 0;
@@ -96,15 +105,23 @@ inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, s
     if (l == 0) { if (next < 0) next = (int)pos + 1; break; }
     if ((l & 0xC0) == 0xC0) {
       if (pos + 1 >= len || ++jumps > 8) return -1;
+      size_t target = ((l & 0x3F) << 8) | pkt[pos + 1];
+      if (target >= pos) return -1;  // pointers only to prior names
       if (next < 0) next = (int)pos + 2;
-      pos = ((l & 0x3F) << 8) | pkt[pos + 1];
+      pos = target;
       continue;
     }
     if (l & 0xC0) return -1;
     pos++;
-    if (pos + l > len || outLen + l + 2 > outSize) return -1;
+    if (pos + l > len || outLen + l + 2 > outSize || outLen + l > 253) return -1;
     if (outLen) out[outLen++] = '.';
-    for (uint8_t i = 0; i < l; i++) out[outLen++] = (char)tolower(pkt[pos + i]);
+    for (uint8_t i = 0; i < l; i++) {
+      char c = (char)tolower(pkt[pos + i]);
+      bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                c == '-' || c == '_';
+      if (!ok) return -1;
+      out[outLen++] = c;
+    }
     out[outLen] = 0;
     pos += l;
   }
@@ -124,6 +141,13 @@ inline size_t encodeName(const char* name, uint8_t* out, size_t outSize) {
     const char* dot = strchr(p, '.');
     size_t l = dot ? (size_t)(dot - p) : strlen(p);
     if (l == 0 || l > 63 || pos + l + 2 > outSize) return 0;
+    if (p[0] == '-' || p[l - 1] == '-') return 0;
+    for (size_t i = 0; i < l; i++) {
+      char c = p[i];
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_';
+      if (!ok) return 0;
+    }
     out[pos++] = (uint8_t)l;
     memcpy(out + pos, p, l);
     pos += l;

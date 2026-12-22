@@ -89,6 +89,7 @@ footer a{color:var(--txt)}
     <div class="card"><h3 class="no" data-i18n="no">✗ Não bloqueia</h3><ul>
       <li data-i18n="n1">Anúncio dentro do YouTube, Instagram e Facebook — vem do mesmo domínio do conteúdo, nenhum bloqueador DNS separa isso</li>
       <li data-i18n="n2">Anúncio que o próprio site serve do domínio dele</li>
+      <li data-i18n="n3">Aparelho usando DNS privado (Android) ou DNS IPv6 do roteador — desative os dois pra não fugir do filtro</li>
     </ul></div>
   </div>
 </section>
@@ -102,7 +103,7 @@ footer a{color:var(--txt)}
     <div class="card"><h3 data-i18n="f5t">Categorias</h3><p data-i18n="f5">Interruptores opcionais para adulto, apostas, redes sociais, streaming, jogos e malware/phishing — listas curadas dos domínios mais conhecidos, não bloqueio total</p></div>
     <div class="card"><h3>Watchdog</h3><p data-i18n="f4">Se travar, reinicia sozinha; modo de recuperação se o Wi-Fi cair. Cache de DNS pra rede não ficar lenta</p></div>
   </div>
-  <p data-i18n="board">Placa recomendada: ESP32-C3 Super Mini — referência de ~R$ 24,90 na Shopee BR. Qualquer ESP32 clássica com 4 MB ou mais de flash também serve.</p>
+  <p data-i18n="board">Placa recomendada: ESP32-C3 Super Mini — referência de ~R$ 24,90 vista na Shopee BR em dez/2026 (preço muda). Qualquer ESP32 clássica com 4 MB de flash também serve; ESP32-S3 não é suportada.</p>
 </section>
 
 <section>
@@ -127,7 +128,7 @@ footer a{color:var(--txt)}
 <section>
   <h2>FAQ</h2>
   <details><summary data-i18n="q1">Afeta o ping no LoL e em jogos?</summary><p data-i18n="a1">Não. DNS só é usado para abrir site e fazer login; a partida em si não passa por ele. Seu ping continua o mesmo.</p></details>
-  <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — o Xô Ads só devolve resposta vazia/bloqueada para anúncio e rastreador.</p></details>
+  <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — com a categoria Jogos desligada. Ligou Jogos, Steam/Epic/Ubisoft são bloqueados de propósito. O mesmo vale pra categoria Social: ela derruba WhatsApp, Telegram e Discord.</p></details>
   <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">Se travar, o watchdog reinicia ela sozinho em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja a seção “DNS primário e secundário” acima.</p></details>
   <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
   <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.0 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
@@ -155,16 +156,16 @@ s2t:"2. Connect it to Wi-Fi",s2:"The board creates the <code>XoAds-Setup</code> 
 s3t:"3. Point your router's DNS at it",s3:"Set the board's IP as the DNS server in your router. The panel opens at <code>xoads.local</code>, where you upload the blocklist.",
 blocks:"What it blocks — and what it doesn't",
 yes:"✓ Blocks",y1:"Ads on websites, on every device on the network",y2:"Ads in mobile apps and games",y3:"Ads on Smart TVs",y4:"Trackers, including ones hiding behind CNAMEs",
-no:"✗ Doesn't block",n1:"Ads inside YouTube, Instagram and Facebook — they come from the same domain as the content, and no DNS blocker can separate that",n2:"Ads a site serves from its own domain",
+no:"✗ Doesn't block",n1:"Ads inside YouTube, Instagram and Facebook — they come from the same domain as the content, and no DNS blocker can separate that",n2:"Ads a site serves from its own domain",n3:"Devices using Private DNS (Android) or the router's IPv6 DNS — turn both off so they cannot bypass the filter",
 features:"Features",
 f1n:"69,234",f1:"domains on the blocklist (OISD small), updatable from the panel with validation and A/B slots",
 f2:"Firmware updates over the web, with rollback — no cable after the first flash",
 f3t:"Web panel",f3:"Bilingual panel (PT/EN with flags) at xoads.local: statistics, pause for 5/30 min, one-click domain allow, diagnostics and config backup",
 f5t:"Categories",f5:"Optional toggles for adult, gambling, social media, streaming, games and malware/phishing — curated lists of the best-known domains, not total blocking",
 f4:"If it hangs, it restarts itself; recovery mode if Wi-Fi drops. DNS cache so the network stays fast",
-board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 on Shopee Brazil. Any classic ESP32 with 4 MB or more of flash also works.",
+board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 seen on Shopee Brazil in Dec/2026 (prices change). Any classic ESP32 with 4 MB flash also works; ESP32-S3 is not supported.",
 q1:"Does it affect ping in LoL and other games?",a1:"No. DNS is only used to open websites and log in; the match itself never goes through it. Your ping stays the same.",
-q2:"Do Steam, Epic and Ubisoft still work?",a2:"Normally, including full-speed downloads — Xô Ads only returns an empty/blocked answer for ads and trackers.",
+q2:"Do Steam, Epic and Ubisoft still work?",a2:"Normally, including full-speed downloads — with the Games category off. Turn Games on and Steam/Epic/Ubisoft are blocked on purpose. Same for the Social category: it takes down WhatsApp, Telegram and Discord.",
 dnst:"Primary and secondary DNS in your router",
 dns1t:"Primary: the board",dns1:"The <b>primary DNS</b> is the board's IP — that's the one doing the blocking. Reserve that IP in the router (DHCP reservation by MAC) so it never changes.",
 dns2t:"Secondary: optional fallback",dns2:"The <b>secondary DNS</b> is optional: <code>9.9.9.9</code> (Quad9) or <code>1.1.1.1</code> (Cloudflare). If the board powers off or hangs, devices fall back to it and the house doesn't look \u201coffline\u201d.",

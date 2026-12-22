@@ -21,8 +21,16 @@ Escrito do zero.
 
 ## O que ele faz melhor
 
-- **OTA pela web** com partições duplas A/B e rollback — sem cabo USB
-  depois da primeira gravação.
+- **OTA pela web** com partições duplas A/B — sem cabo USB depois da
+  primeira gravação. O OTA exige login + header CSRF, recusa downgrade
+  e imagem inválida, e imagem que entra em panic-loop faz rollback (o
+  app só se marca válido depois de um minuto saudável). Não há
+  assinatura criptográfica: quem tem a senha de administrador instala
+  firmware, então proteja essa senha. **Nota da v1.1.1:** a tabela de
+  partições mudou (o espaço morto do coredump foi pros slots do app,
+  porque a imagem da C3 tinha estourado o slot), então atualizar pra
+  1.1.1 exige **regravar uma vez pelo instalador do navegador/USB** —
+  OTA não move partição.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
   atualização não corrompe a lista ativa. A lista nova é escrita no slot
@@ -32,8 +40,9 @@ Escrito do zero.
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
-- **Cache** de 48 respostas completas com envelhecimento de TTL e cache
-  negativo; 20 consultas simultâneas em voo, retry no upstream secundário
+- **Cache** de 32 respostas completas com envelhecimento de TTL e cache
+  negativo; 20 consultas simultâneas em voo (máx. 4 por cliente,
+  consultas idênticas agrupadas), retry no upstream secundário
   em 900 ms e SERVFAIL em 2,8 s — o cliente nunca fica pendurado.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
   🎰 apostas (incluindo bets brasileiras), 📱 redes sociais, 🎬 streaming,
@@ -44,16 +53,23 @@ Escrito do zero.
   SafeSearch e YouTube restrito — e só os hosts reais de busca/vídeo são
   reescritos, nunca Gmail/Drive. A lista de malware não bloqueia TLDs
   inteiros nem sites de pesquisa de segurança. A lista "permitir
-  sempre" sempre vence.
+  sempre" vence bloqueio/categorias, mas **não** vence o SafeSearch.
+  Efeitos colaterais: 📱 Social derruba WhatsApp, Telegram e Discord;
+  🎮 Jogos derruba Steam, Epic, Ubisoft e Riot.
 - **Segurança**: login de administrador, proteção CSRF,
   rate-limit por cliente, guarda anti-spoofing de upstream, cookie
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
   download da blocklist (CAs raiz fixadas de Quad9, Cloudflare, Google,
   Let's Encrypt e Sectigo — CA desconhecida é recusada, sem fallback
   inseguro) e **proteção contra DNS rebinding** (resposta pública
-  apontando pra IP privado é bloqueada; registros locais e a lista de
-  permitir são exceção). O painel é pra sua rede local — não faça
-  port-forward dele pra internet.
+  apontando pra IP privado é bloqueada, inclusive hints SVCB/HTTPS;
+  só registro local exato e item exato da lista de permitir são
+  exceção). A sessão expira, tem botão de sair, e dá pra trocar as
+  senhas de administrador e do Wi-Fi pelo painel. Placa virgem expõe
+  **só o formulário de configuração** (API, OTA e reset ficam
+  travados até a senha existir, e o AP de setup fecha em 30 min). O
+  painel é **HTTP puro na sua rede local** — as senhas trafegam em
+  claro localmente, então nunca faça port-forward dele pra internet.
 - **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
   este domínio" em 1 clique nas consultas recentes, diagnóstico com
   autoteste (sinal do Wi-Fi, latência do upstream, heap, última
@@ -83,6 +99,10 @@ Outras limitações honestas:
 - App com DNS criptografado embutido (DoH próprio, "DNS privado" do
   Android) **foge** do filtro. Desative o DNS privado nos aparelhos ou
   bloqueie no roteador.
+- **Sem DNS em IPv6 nesta versão.** Numa rede dual-stack que anuncia
+  servidor DNS IPv6 (RDNSS), os aparelhos podem fugir do filtro sem
+  sintoma. Desative o anúncio de DNS IPv6 no roteador (ou o IPv6 da
+  LAN) pra os aparelhos usarem o DNS IPv4 configurado.
 - Se a plaquinha desligar/travar e ela for o **único** DNS configurado,
   a casa fica sem resolver nomes ("sem internet") até ela voltar. O
   watchdog reinicia em ~30 s se algo travar, e dá pra configurar um
@@ -93,10 +113,9 @@ Outras limitações honestas:
 
 ## Hardware
 
-Qualquer placa ESP32 / ESP32-C3 / ESP32-S3 com Wi-Fi e **4 MB+ de flash**
+Qualquer placa ESP32 clássica ou ESP32-C3 com Wi-Fi e **4 MB de flash**
 (ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
-O kit da release e o instalador pelo navegador cobrem só ESP32
-clássica e ESP32-C3; a ESP32-S3 por enquanto é só compilando do código.
+ESP32-S3 **não é suportada** (nunca testada; sem ambiente de build).
 Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 É preciso um cabo USB **de dados** pra primeira gravação.
 
@@ -199,7 +218,7 @@ Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
 
 ## Blocklist
 
-O firmware vem só com uma lista-semente embutida (75 domínios dos piores
+O firmware vem só com uma lista-semente embutida (79 entradas, 73 efetivas, dos piores
 rastreadores) — a lista completa **não** vai dentro do firmware. O kit
 traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
 pelo painel. Para gerar uma nova no PC:
@@ -213,10 +232,11 @@ A OISD small (~69 mil domínios) cabe nos slots A/B de uma flash de 4 MB
 Multi ~202 mil) estouram esse limite: o builder poda subdomínios
 redundantes e, se ainda passar, mantém os domínios mais gerais — mas uma
 lista curada do tamanho certo bloqueia melhor que uma gigante truncada.
-Numa placa de 8 MB, suba o `--max` e ajuste as partições. Envie o
-arquivo gerado pelo painel ou hospede onde a plaquinha consiga baixar
-(GitHub raw do seu fork, NAS, ou `python3 -m http.server` pra teste),
-cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
+O limite de 75 mil é **do firmware**: placa de 8 MB não aumenta.
+Envie o arquivo gerado pelo painel ou hospede numa **URL HTTPS
+pública com CA conhecida** (GitHub raw do seu fork funciona; `http://`
+e HTTPS com certificado próprio, ex. NAS, são **recusados** — use o
+upload pelo painel nesses casos), cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
 blocklist agora**. Com a URL salva, ela se atualiza sozinha uma vez por
 semana. Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
 lista simples de domínios; `--allow dominio` exclui falsos positivos.
@@ -234,9 +254,14 @@ opcional com TLS validado, modo de bloqueio (IP nulo ou NXDOMAIN),
 SafeSearch/YouTube restrito, interruptor anti-rebinding, listas
 permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
 `*.lab.lan=...`), consultas recentes (opt-in) com liberar em 1 clique,
-diagnóstico com autoteste, backup das configurações (JSON, sem senhas),
-aviso de versão nova, OTA, reiniciar e reset de fábrica. Segurar o botão **BOOT por 5 s** também reseta tudo. Se o Wi-Fi
-cair por mais de 60 s, ela reabre a rede `XoAds-Setup` pra você corrigir
+diagnóstico com autoteste, backup das configurações (JSON, sem
+senhas; a importação mostra um resumo e é validada com rigor), aviso
+de versão nova (enxerga pré-releases), OTA, sair, troca de senha de
+administrador/Wi-Fi, reiniciar e reset de fábrica. Segurar o botão
+**BOOT por 5 s** (depois de 15 s ligada) também reseta tudo. Se o
+Wi-Fi cair, ela continua tentando pra sempre — roteador lento depois
+de apagão não deixa mais a casa sem DNS — e depois de ~45 s também
+reabre a rede `XoAds-Setup` pra você corrigir
 sem resetar — numa placa já configurada esse formulário de recuperação
 exige a senha de administrador atual, e o painel/API continuam travados
 até o login (a senha pública do AP não libera nada). Pausar (5/30 min)
@@ -250,8 +275,10 @@ Não. O DNS só é usado ao abrir o jogo/fazer login; a partida em si não
 usa DNS, então ping e gameplay ficam intocados.
 
 **Downloads na Steam, Epic, Ubisoft?**
-Normais, em velocidade cheia. Os downloads vêm de CDNs que não estão na
-blocklist, e o DNS só entra no começo.
+Normais, em velocidade cheia — **com a categoria 🎮 Jogos desligada**.
+Ligou Jogos, Steam/Epic/Ubisoft/Riot são bloqueados de propósito. Os
+downloads vêm de CDNs que não estão na blocklist, e o DNS só entra no
+começo.
 
 **E se a plaquinha cair?**
 Se travar, o watchdog reinicia ela em ~30 s. Se ela ficar fora (queda de
@@ -272,13 +299,16 @@ Com [PlatformIO](https://platformio.org/install) instalado:
 ```bash
 pio run -e esp32dev -t upload      # ESP32 clássica (DevKit v1)
 pio run -e esp32-c3 -t upload      # ESP32-C3
-pio run -e esp32-s3 -t upload      # ESP32-S3
 pio device monitor                 # log serial (115200)
 ```
 
 Depois da primeira gravação, atualizações são pelo painel web (OTA):
-`pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`; envie esse
-arquivo em **Sistema → Atualizar firmware** no painel.
+`pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`;
+renomeie com a versão (`firmware-esp32-v1.1.1.bin` — o OTA recusa
+downgrade e arquivo sem versão) e envie em **Sistema → Atualizar
+firmware**. O build falha se a imagem passar do slot OTA. A
+plataforma do PlatformIO é fixada (`espressif32@9.0.0`) pra build
+reproduzível; as duas placas compilam por padrão.
 
 Testes de host (parser DNS/hash/CRC, sem placa):
 
