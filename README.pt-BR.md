@@ -13,13 +13,21 @@ Escrito do zero.
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
 > o primeiro teste em hardware real ainda está pendente. Trate a
-> **v1.1.1** como pré-release até esse teste acontecer.
+> **v1.1.2** como pré-release até esse teste acontecer.
 >
-> **Atualizando da v1.1.0 pra v1.1.1:** a tabela de partições mudou,
-> então a atualização exige regravar pelo instalador/USB (OTA não move
-> partição), e essa regravação **apaga o Wi-Fi, a senha de
-> administrador e a blocklist**: exporte um backup antes, configure a
-> plaquinha de novo e reenvie a blocklist depois.
+> **Atualizando:** da v1.1.1 pra v1.1.2 é OTA normal pelo painel.
+> Da v1.1.0 ou anterior, a tabela de partições mudou e exige regravar
+> pelo instalador/USB (OTA não move partição); essa regravação
+> **apaga o Wi-Fi, a senha de administrador e a blocklist**: exporte
+> um backup antes, configure a plaquinha de novo e reenvie a
+> blocklist depois.
+>
+> **A v1.1.2** corrige achados de uma auditoria externa independente:
+> validação exata do host em Origin/Referer no formulário de
+> configuração (domínio parecido, tipo `xoads.local.atacante.exemplo`,
+> não passa mais), upload nunca encaminhando bytes além do
+> Content-Length declarado e avisos de compilação dos testes (testes
+> de host agora rodam com avisos tratados como erro).
 >
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
@@ -37,9 +45,8 @@ Escrito do zero.
   OTA não move partição. Essa regravação **apaga o Wi-Fi, a senha de
   administrador e a blocklist**, então conte com configurar a
   plaquinha de novo e reenviar a blocklist depois (exporte um backup
-  das configurações antes, se quiser — ele não contém senhas). Até a
-  1.1.1 ser publicada, o instalador do site ainda grava a 1.1.0,
-  então regravar agora não atualiza uma placa na 1.1.0.
+  das configurações antes, se quiser — ele não contém senhas). Da
+  1.1.1 em diante, atualização volta a ser OTA normal.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
   atualização não corrompe a lista ativa. A lista nova é escrita no slot
@@ -150,13 +157,13 @@ Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 
 ## Instalar sem compilar (kit da release)
 
-O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.1)
+O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2)
 traz a imagem **factory** completa (bootloader +
 partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 69.234 domínios (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.1.1-ESP32-C3-factory.bin`
-- ESP32 clássica (DevKit): `XoAds-v1.1.1-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.2-ESP32-C3-factory.bin`
+- ESP32 clássica (DevKit): `XoAds-v1.1.2-ESP32-factory.bin`
 
 ⚠️ **Atualizando da v1.1.0:** a tabela de partições mudou, então a
 atualização exige regravar (instalador/USB) e apaga o Wi-Fi, a senha
@@ -171,7 +178,7 @@ o BOOT, clique em **Connect** e escolha a porta da placa. Depois
 **Choose a file…** no arquivo factory da sua placa, confira
 **Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
 
-Os arquivos `firmware-*-v1.1.1.bin` (sem "factory") são só o aplicativo:
+Os arquivos `firmware-*-v1.1.2.bin` (sem "factory") são só o aplicativo:
 servem para OTA pelo painel, **não** para a primeira gravação.
 
 Depois da primeira configuração (abaixo), entre no painel
@@ -334,15 +341,14 @@ online nesse caso, ao custo de alguns anúncios poderem vazar por ele no
 uso normal — veja [DNS primário x secundário](#dns-primário-x-secundário).
 De qualquer forma, use uma fonte USB decente.
 
-**Como atualizo da 1.1.0 pra 1.1.1?**
-Ainda não: a 1.1.1 não foi publicada e o instalador do site ainda
-grava a 1.1.0, então regravar agora não atualiza. Quando a 1.1.1
-sair, atualizar exige regravar pelo instalador/USB (OTA não move
-partição), e isso apaga o Wi-Fi, a senha de administrador e a
-blocklist — configure a plaquinha de novo e reenvie a blocklist
-depois. Exporte um backup das configurações antes; se a importação
-for recusada pela validação mais rígida da v1.1.1, a mensagem indica
-o campo a corrigir.
+**Como atualizo?**
+Da 1.1.1 pra 1.1.2: OTA normal pelo painel, sem perder nada. Da
+1.1.0 ou anterior: regravar pelo instalador/USB (OTA não move
+partição), o que apaga o Wi-Fi, a senha de administrador e a
+blocklist — exporte um backup das configurações antes, configure a
+plaquinha de novo e reenvie a blocklist depois. Se a importação do
+backup for recusada pela validação mais rígida, a mensagem indica o
+campo a corrigir.
 
 **Precisa de um PC ligado o tempo todo?**
 Não. Só a plaquinha numa fonte USB, ~0,5 W.
@@ -368,7 +374,7 @@ reproduzível; as duas placas compilam por padrão.
 Testes de host (parser DNS/hash/CRC, sem placa):
 
 ```bash
-g++ -std=c++17 -I src tests/host_test.cpp -o /tmp/host_test && /tmp/host_test
+tools/run_host_tests.sh   # -Wall -Wextra -Wpedantic -Werror
 ```
 
 ## Estrutura do projeto

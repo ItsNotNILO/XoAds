@@ -59,7 +59,7 @@ footer a{color:var(--txt)}
 </header>
 
 <div class="hero">
-  <span class="badge" data-i18n="badge">⚠️ Pré-release v1.1.1 — ainda não testado em placa real</span>
+  <span class="badge" data-i18n="badge">⚠️ Pré-release v1.1.2 — ainda não testado em placa real</span>
   <h1 data-i18n="h1">Anúncio na casa inteira? Xô.</h1>
   <p data-i18n="sub">Uma plaquinha ESP32 vira o DNS da sua rede e bloqueia anúncios e rastreadores em celular, TV, PC e apps — sem instalar nada em cada aparelho.</p>
   <p id="pun" hidden><em>“Xô” is Portuguese for “shoo!” — as in “shoo, ads!”</em></p>
@@ -71,7 +71,7 @@ footer a{color:var(--txt)}
     </esp-web-install-button>
   </div>
   <small class="note" data-i18n="installnote">Pluga a plaquinha no USB, clica e grava pelo Chrome/Edge. Sem baixar programa. Depois, baixe a blocklist.bin da release (botão abaixo) e envie pelo painel.</small>
-  <p class="warn" data-i18n-html="updatenote"><b>⚠️ Atualizando da v1.1.0 pra v1.1.1?</b> A tabela de partições mudou, então a atualização exige regravar por aqui/USB (OTA não move partição) e <b>apaga o Wi-Fi, a senha de administrador e a blocklist</b> — exporte um backup antes, configure de novo e reenvie a blocklist depois.</p>
+  <p class="warn" data-i18n-html="updatenote"><b>⚠️ Atualizando?</b> Da v1.1.1 pra v1.1.2 é OTA normal pelo painel, sem perder nada. Da v1.1.0 (ou anterior) a tabela de partições mudou: exige regravar por aqui/USB (OTA não move partição) e <b>apaga o Wi-Fi, a senha de administrador e a blocklist</b> — exporte um backup antes, configure de novo e reenvie a blocklist depois.</p>
   <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases" data-i18n="download">Baixar o kit na release</a></p>
 </div>
 
@@ -115,25 +115,23 @@ footer a{color:var(--txt)}
 
 <section>
   <h2 data-i18n="hasht">Confira o SHA256 antes de gravar</h2>
-  <p data-i18n-html="hashintro">Estes são os hashes SHA256 das imagens factory <b>v1.1.1</b> que o instalador desta página grava hoje. Baixou o .bin pela release? Confira antes de gravar: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, dentro da pasta docs) ou <code>certutil -hashfile arquivo.bin SHA256</code> (Windows). Se não bater, não grave — baixe de novo.</p>
+  <p data-i18n-html="hashintro">Estes são os hashes SHA256 das imagens factory <b>v1.1.2</b> que o instalador desta página grava hoje. Baixou o .bin pela release? Confira antes de gravar: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, dentro da pasta docs) ou <code>certutil -hashfile arquivo.bin SHA256</code> (Windows). Se não bater, não grave — baixe de novo.</p>
   <ul class="hashlist">
-    <li><span data-i18n="hashclassic">ESP32 clássica</span> — <a href="firmware/XoAds-v1.1.1-ESP32-factory.bin"><code>XoAds-v1.1.1-ESP32-factory.bin</code></a><br><code class="hash">c6a7edcfc2be097569fba7374846729913a064d313343f14aaa4bcce07a60104</code></li>
-    <li>ESP32-C3 — <a href="firmware/XoAds-v1.1.1-ESP32-C3-factory.bin"><code>XoAds-v1.1.1-ESP32-C3-factory.bin</code></a><br><code class="hash">6adae6f0cf780eb6fa3b463ab0495c8ae13799fcc218874c4fe5cc9f74831fab</code></li>
+    <li><span data-i18n="hashclassic">ESP32 clássica</span> — <a href="firmware/XoAds-v1.1.2-ESP32-factory.bin"><code>XoAds-v1.1.2-ESP32-factory.bin</code></a><br><code class="hash">0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb</code></li>
+    <li>ESP32-C3 — <a href="firmware/XoAds-v1.1.2-ESP32-C3-factory.bin"><code>XoAds-v1.1.2-ESP32-C3-factory.bin</code></a><br><code class="hash">53bfa45fa2f13e63b03fcc5ecc8fc37980cfa8e70db9796725b0e332b54e0f24</code></li>
   </ul>
   <p><a class="btn alt" href="SHA256SUMS.txt" data-i18n="hashdl">Baixar SHA256SUMS.txt</a></p>
 </section>
 
 <section>
-  <h2 data-i18n="v111t">Correções da v1.1.1 (ainda não publicada)</h2>
-  <p data-i18n="v111intro">Correções e otimizações da v1.1.1 (o instalador acima já grava esta versão):</p>
+  <h2 data-i18n="v111t">Correções da v1.1.2</h2>
+  <p data-i18n="v111intro">Correções de uma auditoria externa independente (o instalador acima já grava esta versão):</p>
   <ul>
-    <li data-i18n="v111a">SSID e senhas de Wi-Fi/administrador com acento em UTF-8 (ç, ã, é) funcionam.</li>
-    <li data-i18n="v111b">DoH opcional: se ele falhar, as consultas caem pra UDP comum e podem vazar em claro. A opção “DoH estrito (sem fallback)” no painel impede esse fallback.</li>
-    <li data-i18n="v111c">Lista-semente enxugada: Xiaomi/MIUI e Sentry não são mais bloqueados inteiros. Categorias: 438 entradas, 433 efetivas — cobertura curada, não total.</li>
-    <li data-i18n="v111d">O AP de recuperação fecha após um timeout e reabre com um ciclo de energia ou pelo botão.</li>
-    <li data-i18n="v111e">A atualização automática semanal da blocklist não precisa mais de 6 horas contínuas ligada pra rodar.</li>
-    <li data-i18n="v111f">Backup/config antigo com upstream privado, URL com credencial ou fragmento, listas muito longas ou registro local público pode ser recusado na importação, com mensagem indicando o campo a corrigir.</li>
-  </ul>
+    <li data-i18n="v111a">A tela de configuração inicial só aceita requisição vinda exatamente da plaquinha (validação exata de origem — domínio parecido não passa mais).</li>
+    <li data-i18n="v111b">Upload de firmware/blocklist nunca encaminha bytes além do tamanho declarado.</li>
+    <li data-i18n="v111c">Avisos de compilação dos testes corrigidos; os testes de host agora rodam com avisos tratados como erro.</li>
+    <li data-i18n="v111d">Limitações que continuam, sem maquiagem: painel em HTTP puro na rede local (nunca faça port-forward), OTA sem assinatura criptográfica e sem DNS IPv6.</li>
+      </ul>
 </section>
 
 <section>
@@ -161,19 +159,19 @@ footer a{color:var(--txt)}
   <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — com a categoria Jogos desligada. Ligou Jogos, Steam/Epic/Ubisoft são bloqueados de propósito. O mesmo vale pra categoria Social: ela derruba WhatsApp, Telegram e Discord.</p></details>
   <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">Se travar, o watchdog reinicia ela sozinho em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja a seção “DNS primário e secundário” acima.</p></details>
   <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
-  <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.1 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
-  <details><summary data-i18n="q6">Como atualizo da 1.1.0 pra 1.1.1?</summary><p data-i18n="a6">A atualização exige regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição) e apaga o Wi-Fi, a senha de administrador e a blocklist. Exporte um backup das configurações antes, configure a plaquinha de novo depois e reenvie a blocklist.</p></details>
+  <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.2 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
+  <details><summary data-i18n="q6">Como atualizo?</summary><p data-i18n="a6">Da 1.1.1 pra 1.1.2: OTA normal pelo painel. Da 1.1.0 ou anterior: regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição), o que apaga o Wi-Fi, a senha de administrador e a blocklist — exporte um backup antes, configure de novo depois e reenvie a blocklist.</p></details>
 </section>
 
 <footer>
-  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.1.1, ainda não testada em placa real.</p>
+  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.1.2, ainda não testada em placa real.</p>
 </footer>
 </main>
 <script>
 const T={
 pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},
 en:{title:"🚫 Xô Ads — whole-home ad blocking on an ESP32",
-badge:"⚠️ Pre-release v1.1.1 — not yet tested on real hardware",
+badge:"⚠️ Pre-release v1.1.2 — not yet tested on real hardware",
 h1:"Ads all over the house? Shoo.",
 sub:"A tiny ESP32 board becomes your network's DNS and blocks ads and trackers on phones, TVs, PCs and apps — with nothing to install on each device.",
 install:"Install from your browser",
@@ -210,22 +208,20 @@ dnsstep5:"Save, then renew each device's connection (toggle Wi-Fi off/on, or res
 dnsstep6:"Check the panel (<code>xoads.local</code>) to confirm queries are arriving and being blocked.",
 q3:"What if the board goes down?",a3:"If it hangs, the watchdog restarts it on its own within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See the \u201cPrimary and secondary DNS\u201d section above.",
 q4:"Do I need a PC running all the time?",a4:"No. Just the board on any USB power supply, using under 1 W.",
-q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.1.1 is a pre-release until the first hardware test. Use at your own risk.",
-updatenote:"<b>⚠️ Upgrading from v1.1.0 to v1.1.1?</b> The partition table changed, so upgrading requires reflashing from here/USB (OTA cannot move partitions) and <b>erases the Wi-Fi settings, the admin password and the blocklist</b> — export a backup first, set it up again and re-upload the blocklist afterwards.",
+q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.1.2 is a pre-release until the first hardware test. Use at your own risk.",
+updatenote:"<b>⚠️ Upgrading?</b> From v1.1.1 to v1.1.2 it is a normal OTA update from the panel, keeping everything. From v1.1.0 (or older) the partition table changed: reflashing from here/USB is required (OTA cannot move partitions) and <b>erases the Wi-Fi settings, the admin password and the blocklist</b> — export a backup first, set it up again and re-upload the blocklist afterwards.",
 hasht:"Check the SHA256 before flashing",
-hashintro:"These are the SHA256 hashes of the <b>v1.1.1</b> factory images this page's installer flashes today. Downloaded the .bin from the release? Verify it before flashing: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, inside the docs folder) or <code>certutil -hashfile file.bin SHA256</code> (Windows). If it doesn't match, don't flash it — download it again.",
+hashintro:"These are the SHA256 hashes of the <b>v1.1.2</b> factory images this page's installer flashes today. Downloaded the .bin from the release? Verify it before flashing: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, inside the docs folder) or <code>certutil -hashfile file.bin SHA256</code> (Windows). If it doesn't match, don't flash it — download it again.",
 hashclassic:"Classic ESP32",
 hashdl:"Download SHA256SUMS.txt",
-v111t:"v1.1.1 fixes (not published yet)",
-v111intro:"v1.1.1 fixes and optimizations (the installer above already flashes this version):",
-v111a:"SSIDs and Wi-Fi/admin passwords with UTF-8 accents (ç, ã, é) work.",
-v111b:"Optional DoH: if it fails, queries fall back to plain UDP and can leak in clear text. The \u201cStrict DoH (no fallback)\u201d panel option prevents that fallback.",
-v111c:"Trimmed seed list: Xiaomi/MIUI and Sentry are no longer blocked wholesale. Categories: 438 entries, 433 effective — curated coverage, not total.",
-v111d:"The recovery AP closes after a timeout and can be reopened with a power cycle or the button.",
-v111e:"The weekly blocklist auto-update no longer needs 6 hours of continuous uptime to run.",
-v111f:"An old backup/config with a private upstream, a URL containing credentials or a fragment, over-long lists, or a public local record may be rejected on import, with a message naming the field to fix.",
-q6:"How do I upgrade from 1.1.0 to 1.1.1?",a6:"Upgrading requires reflashing via the installer/USB (the partition table changed; OTA cannot move partitions) and erases the Wi-Fi settings, the admin password and the blocklist. Export a settings backup first, set the board up again afterwards, and re-upload the blocklist.",
-foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.1.1, not yet tested on real hardware."}};
+v111t:"v1.1.2 fixes",
+v111intro:"Fixes from an independent external audit (the installer above already flashes this version):",
+v111a:"The initial setup page only accepts requests coming exactly from the board itself (exact origin validation — lookalike domains no longer pass).",
+v111b:"Firmware/blocklist uploads never forward bytes beyond the declared size.",
+v111c:"Test build warnings fixed; host tests now run with warnings as errors.",
+v111d:"Limitations that remain, unvarnished: plain-HTTP panel on your LAN (never port-forward it), unsigned OTA, and no IPv6 DNS.",
+q6:"How do I upgrade?",a6:"From 1.1.1 to 1.1.2: normal OTA from the panel. From 1.1.0 or older: reflash via the installer/USB (the partition table changed; OTA cannot move partitions), which erases the Wi-Fi settings, the admin password and the blocklist — export a settings backup first, set the board up again afterwards, and re-upload the blocklist.",
+foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.1.2, not yet tested on real hardware."}};
 const orig={};
 document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{const k=el.dataset.i18n||el.dataset.i18nHtml;orig[k]=el.innerHTML;});
 function setLang(l){

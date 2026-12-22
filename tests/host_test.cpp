@@ -1,4 +1,7 @@
-// Host-side unit tests for the pure DNS helpers: g++ -std=c++17 -I src tests/host_test.cpp -o /tmp/t && /tmp/t
+// Host-side unit tests for the pure DNS helpers. Run from the repo root
+// (the partition test reads partitions.csv) with warnings as errors:
+//   g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -I src
+//       tests/host_test.cpp -o /tmp/host_test && /tmp/host_test
 #include <initializer_list>
 #include <cstdio>
 #include <cstdlib>
@@ -365,10 +368,10 @@ int main() {
     FILE* fh = fopen("partitions.csv", "r");
     assert(fh != nullptr);
     char line[256];
-    long app0 = -1, app1 = -1, fs = -1;
+    unsigned long app0 = 0, app1 = 0, fs = 0;
     while (fgets(line, sizeof(line), fh)) {
       char name[32], type[32], sub[32];
-      long off = 0, size = 0;
+      unsigned long off = 0, size = 0;
       if (sscanf(line, " %31[^,], %31[^,], %31[^,], %lx, %lx",
                  name, type, sub, &off, &size) == 5) {
         if (strcmp(name, "app0") == 0) app0 = size;
@@ -380,7 +383,7 @@ int main() {
     assert(app0 > 0 && app0 == app1);
     assert(app0 >= 0x160000);                    // C3 image fits with headroom
     // Two max blocklists A/B plus LittleFS metadata headroom.
-    assert(fs >= 2L * (16 + 72000L * 8) + 65536L);
+    assert(fs >= 2UL * (16UL + 72000UL * 8UL) + 65536UL);
   }
 
   // --- round 3: UTF-8 passwords/SSIDs (proteção123 must log in) ---
@@ -475,6 +478,58 @@ int main() {
     size_t bl = buildAnswer(pub4, buf);  // example.com A public
     assert(xoads::answerInBailiwick(buf, bl, "example.com"));
     assert(!xoads::answerInBailiwick(buf, bl, "other.com"));
+  }
+  // --- v1.1.2 audit A1: exact Origin/Referer host validation ---
+  {
+    const char* ip = "192.168.1.50";
+    // Exact hosts, with/without :80, Referer paths, case-insensitive.
+    assert(xoads::originHostAllowed("http://192.168.4.1", ip));
+    assert(xoads::originHostAllowed("http://192.168.4.1:80", ip));
+    assert(xoads::originHostAllowed("http://xoads.local", ip));
+    assert(xoads::originHostAllowed("http://XoAds.Local/setup", ip));
+    assert(xoads::originHostAllowed("http://192.168.1.50", ip));
+    assert(xoads::originHostAllowed("http://192.168.1.50:80/setup?x=1", ip));
+    // Suffix/prefix lookalikes (the substring bug).
+    assert(!xoads::originHostAllowed("http://xoads.local.attacker.example", ip));
+    assert(!xoads::originHostAllowed("http://evilxoads.local", ip));
+    assert(!xoads::originHostAllowed("http://192.168.4.1.attacker.example", ip));
+    assert(!xoads::originHostAllowed("http://192.168.1.500", ip));
+    assert(!xoads::originHostAllowed("http://xoads.local.", ip));
+    // Userinfo, wrong port, wrong scheme, malformed.
+    assert(!xoads::originHostAllowed("http://xoads.local@attacker.example", ip));
+    assert(!xoads::originHostAllowed("http://user:pass@xoads.local", ip));
+    assert(!xoads::originHostAllowed("http://xoads.local:8081", ip));
+    assert(!xoads::originHostAllowed("http://xoads.local:080", ip));
+    assert(!xoads::originHostAllowed("http://xoads.local:", ip));
+    assert(!xoads::originHostAllowed("https://xoads.local", ip));
+    assert(!xoads::originHostAllowed("//xoads.local", ip));
+    assert(!xoads::originHostAllowed("null", ip));
+    assert(!xoads::originHostAllowed("", ip));
+    assert(!xoads::originHostAllowed(nullptr, ip));
+    assert(!xoads::originHostAllowed("http://", ip));
+    assert(!xoads::originHostAllowed("http://:80", ip));
+    assert(!xoads::originHostAllowed("http://xoads.local\\@attacker.example", ip));
+    assert(!xoads::originHostAllowed("http://xoads .local", ip));
+    // No LAN IP yet (setup AP only): 0.0.0.0 never matches.
+    assert(!xoads::originHostAllowed("http://0.0.0.0", "0.0.0.0"));
+    assert(xoads::originHostAllowed("http://192.168.4.1", "0.0.0.0"));
+  }
+  // --- v1.1.2 audit A2: never forward beyond Content-Length ---
+  {
+    // Exact body in the first segment.
+    assert(xoads::bodyBytesToForward(0, 100, 100) == 100);
+    // Truncated first segment: forward what arrived, wait for the rest.
+    assert(xoads::bodyBytesToForward(0, 100, 40) == 40);
+    // Excess in the same segment (smuggled bytes): capped at declared.
+    assert(xoads::bodyBytesToForward(0, 100, 250) == 100);
+    assert(xoads::bodyBytesToForward(0, 0, 50) == 0);
+    // Fragmented upload: each chunk capped by what remains.
+    size_t got = 0;
+    got += xoads::bodyBytesToForward(got, 100, 30);
+    got += xoads::bodyBytesToForward(got, 100, 30);
+    got += xoads::bodyBytesToForward(got, 100, 90);  // overshoot chunk
+    assert(got == 100);
+    assert(xoads::bodyBytesToForward(got, 100, 10) == 0);
   }
 printf("all host tests passed\n");
   return 0;
