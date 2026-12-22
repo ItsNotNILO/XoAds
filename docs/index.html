@@ -21,7 +21,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .hero p{color:var(--mut);max-width:680px;margin:14px auto;font-size:18px}
 .badge{display:inline-block;background:#78350f;color:#fde68a;border-radius:999px;padding:4px 14px;font-size:14px;font-weight:600}
 .cta{margin:26px 0 8px}
-esp-web-install-button button,.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 30px;font-size:18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 30px;font-size:18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
 .btn.alt{background:var(--blue);font-size:15px;padding:11px 20px}
 small.note{color:var(--mut);display:block;margin:10px auto;max-width:680px}
 .warn a{color:#fde68a;font-weight:700}
@@ -42,23 +42,10 @@ details{background:var(--card);border-radius:12px;padding:14px 18px;margin:10px 
 summary{cursor:pointer;font-weight:700}
 footer{color:var(--mut);text-align:center;padding:34px 0;font-size:14px}
 footer a{color:var(--txt)}
-dialog#noport{border:0;border-radius:18px;padding:0;max-width:min(560px,calc(100vw - 32px));width:100%;max-height:calc(100dvh - 32px);overflow:auto;background:#fff;color:#111827;box-shadow:0 24px 70px rgba(0,0,0,.55)}
-.noport-box code{background:#e5e7eb;color:#111827}
-.noport-box :focus-visible{outline:3px solid #111827;outline-offset:2px}
-dialog#noport::backdrop{background:rgba(2,6,23,.72)}
-.noport-box{padding:26px}
-.noport-box h2{margin:0 0 14px;font-size:28px}
-.noport-box a{color:#0369a1}
-.noport-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
-.noport-actions button{border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer}
-.noport-actions .cancel{background:#e5e7eb;color:#111827}
-.noport-actions .retry{background:var(--acc);color:#fff}
 </style>
-<!-- esp-web-tools 10.5.2, vendored locally (complete dist/web bundle,
-     Apache-2.0; see vendor/esp-web-tools-10.5.2/README.md). No CDN:
-     the installer code is served from this same site, pinned exact.
-     Installer/manifest/firmware unchanged: still v1.1.2 pre-release. -->
-<script type="module" src="vendor/esp-web-tools-10.5.2/install-button.js"></script>
+<!-- Installer suspended 2026-12-22: esp-web-tools button, manifest and
+     factory bins removed from the site. v1.1.1/v1.1.2 panel bug
+     (availableForWrite). Fix r11.2 local, awaiting board test. -->
 </head>
 <body>
 <main>
@@ -75,29 +62,20 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </header>
 
 <div class="hero">
-  <span class="badge" data-i18n-html="badge">⚠️ Pré-release v1.1.2 — ainda não testada em placa real</span>
+  <span class="badge" data-i18n-html="badge">🛑 Instalador suspenso — bug crítico do painel nas v1.1.1/v1.1.2</span>
   <h1 data-i18n-html="h1">Anúncio na casa inteira? Xô.</h1>
   <p data-i18n-html="sub">Uma plaquinha ESP32 vira o DNS da sua rede e tende a bloquear anúncios e rastreadores em celular, TV, PC e apps — quando eles vêm de domínios separados do conteúdo e os aparelhos usam esse DNS. Sem instalar bloqueador em cada aparelho.</p>
   <p id="pun" hidden><em>“Xô” is Portuguese for “shoo!” — as in “shoo, ads!”</em></p>
-  <div class="cta">
-    <esp-web-install-button manifest="manifest.json">
-      <button slot="activate" data-i18n-html="install">Instalar pelo navegador</button>
-      <span slot="unsupported" data-i18n-html="unsupported">Seu navegador não suporta a instalação — use Chrome ou Edge no computador.</span>
-      <span slot="not-allowed" data-i18n-html="notallowed">A instalação precisa de HTTPS (ou localhost) e de permissão para a porta serial.</span>
-    </esp-web-install-button>
-  </div>
-  <noscript><p class="warn"><b>JavaScript desligado / JavaScript is off:</b> o instalador pelo navegador e a troca de idioma precisam de JavaScript — ative-o e recarregue, ou baixe o kit direto na <a href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2">release v1.1.2</a>. O texto abaixo continua legível em português. / The browser installer and the language switch need JavaScript — enable it and reload, or download the kit straight from the <a href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2">v1.1.2 release</a>. The text below stays readable in Portuguese.</p></noscript>
-  <small class="note" data-i18n-html="installnote">Pluga a plaquinha no USB com cabo de dados, clica e grava pelo Chrome/Edge. Depois da primeira configuração, baixe a <code>blocklist.bin</code> da release (botão abaixo) e envie pelo painel — antes disso ela usa só uma lista-semente enxuta.</small>
-  <p class="warn" data-i18n-html="updatenote"><b>⚠️ Atualizando?</b> Da v1.1.1 pra v1.1.2, o caminho previsto é OTA pelo painel, mantendo as configurações. Da v1.1.0 (ou anterior) a tabela de partições mudou: exige regravar por aqui/USB (OTA não move partição) e <b>apaga o Wi-Fi, a senha de administrador e a blocklist</b> — exporte um backup antes, configure de novo e reenvie a blocklist depois.</p>
-  <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2" data-i18n-html="download">Baixar o kit na release (v1.1.2)</a></p>
+  <div class="warn" role="alert" data-i18n-html="suspended"><b>🛑 Instalador suspenso — não grave a v1.1.1 nem a v1.1.2.</b> Uma auditoria encontrou um bug crítico nessas versões: o painel de administração e a tela de configuração inicial <b>nunca carregam</b> (a resposta é barrada por uma chamada <code>availableForWrite()</code> que sempre retorna zero no ESP32), então uma placa nova não consegue ser configurada e não há login, upload nem OTA. Por isso o botão de instalação e o manifest foram retirados desta página. A correção (r11.2) já existe localmente, mas <b>ainda não foi testada em placa real</b> — o instalador só volta depois do teste físico, começando por abrir a tela de setup e o painel. <b>Já gravou a v1.1.1/v1.1.2?</b> Não tente OTA: a recuperação é regravar por USB quando houver uma versão testada. As releases antigas continuam no GitHub só como histórico — não use para instalar.</div>
+  <noscript><p class="warn"><b>JavaScript desligado / JavaScript is off:</b> a troca de idioma precisa de JavaScript; o texto abaixo continua legível em português. O instalador está suspenso (veja o aviso acima). / The language switch needs JavaScript; the text below stays readable in Portuguese. The installer is suspended (see the notice above).</p></noscript>
 </div>
 
 <section id="estados">
   <h2 data-i18n-html="states_t">Três estados, sem misturar</h2>
   <p data-i18n-html="states_i">Pra não confundir o que existe com o que está em revisão ou é só plano, esta página rotula tudo em três estados — em português e em inglês, com o mesmo conteúdo:</p>
   <div class="grid">
-    <div class="card today"><h3 data-i18n-html="st1_t">🟢 Hoje: v1.1.2 (pré-release)</h3> <p data-i18n-html="st1">É a versão que o instalador desta página grava e a da release para baixar. Tudo que esta página descreve como recurso é recurso <b>dela</b>. Ainda <b>não foi testada em placa real</b>: compila para as duas placas e os testes automatizados de host passam, mas o primeiro teste em hardware está pendente. Use por sua conta.</p></div>
-    <div class="card candidate"><h3 data-i18n-html="st2_t">🟡 Candidata: v1.1.3 (em revisão)</h3> <p data-i18n-html="st2">Existe uma candidata v1.1.3 <b>em revisão</b>. Ela <b>não está publicada, não foi testada em placa</b> e <b>não tem download nesta página</b>. Não há data nem promessa de que saia, nem do que trará. Enquanto isso, o instalador e a release continuam na v1.1.2.</p></div>
+    <div class="card today"><h3 data-i18n-html="st1_t">🔴 Hoje: instalador suspenso (v1.1.1/v1.1.2 com bug crítico)</h3> <p data-i18n-html="st1">As v1.1.1 e v1.1.2 têm o bug do painel/setup que nunca carrega (<code>availableForWrite()</code> sempre zero). O instalador e o manifest foram retirados desta página e <b>não há versão instalável hoje</b>. Os recursos descritos abaixo são o desenho do firmware, não um convite para gravar. Quem já gravou recupera por USB quando houver versão testada.</p></div>
+    <div class="card candidate"><h3 data-i18n-html="st2_t">🟡 Candidata: v1.1.3 (em revisão)</h3> <p data-i18n-html="st2">Existe uma candidata v1.1.3 <b>em revisão</b>. Ela <b>não está publicada, não foi testada em placa</b> e <b>não tem download nesta página</b>. Não há data nem promessa de que saia, nem do que trará. A correção do bug do painel (r11.2) está nela, localmente, aguardando o teste em placa real — começando por setup e painel. Sem download e sem data.</p></div>
     <div class="card future"><h3 data-i18n-html="st3_t">🔵 Plano futuro: modos seguro e capacidade</h3> <p data-i18n-html="st3">Ideia em estudo, <b>sem data e sem promessa</b> de implementação: um <b>modo seguro</b> (prioridade: não deixar a casa sem resolver nomes; risco: disparo falso relaxar a proteção sem necessidade) e um <b>modo capacidade</b> (prioridade: lista maior, estimativa corrigida de <b>~115–124 mil</b> domínios, <b>não medida</b> em placa). Detalhes e desvantagens na seção própria, mais abaixo.</p></div>
   </div>
 </section>
@@ -125,10 +103,12 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </section>
 
 <section id="passo-a-passo">
-  <h2 data-i18n-html="steps_t">Passo a passo completo</h2>
-  <h3 data-i18n-html="s1_t">Passo 1 — Gravar a plaquinha pelo navegador</h3>
+<p class="warn" data-i18n-html="steps_warn"><b>🛑 Não siga este passo a passo agora.</b> Ele fica aqui só como referência do que valerá <b>quando houver uma versão testada em placa</b>. Hoje o instalador está suspenso e as v1.1.1/v1.1.2 não devem ser gravadas (painel/setup nunca carrega).</p>
+
+  <h2 data-i18n-html="steps_t">Passo a passo (referência — só quando houver versão testada)</h2>
+  <h3 data-i18n-html="s1_t">Passo 1 — Gravar a plaquinha pelo navegador (suspenso hoje)</h3>
   <ol>
-    <li data-i18n-html="s1a">Abra esta página no <b>Chrome ou Edge do computador</b> (a gravação usa Web Serial; não conte com Firefox/Safari, e no Brave ela pode não funcionar). A página precisa estar em HTTPS — a versão publicada está.</li><li data-i18n-html="s1b">Plugue a plaquinha no USB com o cabo de dados e clique em <b>“Instalar pelo navegador”</b> (topo da página). Escolha a porta serial da plaquinha na janela do navegador e confirme a gravação. O instalador detecta se é ESP32-C3 ou clássica e grava a imagem v1.1.2 correspondente.</li>
+    <li data-i18n-html="s1a">Abra esta página no <b>Chrome ou Edge do computador</b> (a gravação usa Web Serial; não conte com Firefox/Safari, e no Brave ela pode não funcionar). A página precisa estar em HTTPS — a versão publicada está.</li><li data-i18n-html="s1b">Plugue a plaquinha no USB com o cabo de dados e quando o instalador voltar, clique em <b>“Instalar pelo navegador”</b>, escolha a porta serial e confirme. <b>Hoje não há botão nem imagem para gravar.</b></li>
     <li data-i18n-html="s1c">Se o navegador pedir pra apagar a placa (erase), aceite numa placa nova ou ao regravar vindo da v1.1.0 ou anterior — sabendo que isso apaga Wi-Fi, senha de administrador e blocklist salvos. Não desplugue no meio da gravação.</li><li data-i18n-html="s1d">Se a porta não aparecer, troque o cabo (tem que ser de dados), tente outra porta USB e, se a sua placa tiver botões BOOT/RST, segure BOOT, aperte RST/EN, solte o BOOT e tente de novo.</li>
   </ol>
   <h3 data-i18n-html="s2_t">Passo 2 — Primeira configuração (rede XoAds-Setup)</h3>
@@ -144,13 +124,13 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
   </ol>
   <h3 data-i18n-html="s4_t">Passo 4 — Painel e lista de bloqueio</h3>
   <ol>
-    <li data-i18n-html="s4a">Abra o painel em <code>http://xoads.local</code> — se o nome não resolver no seu aparelho/rede, use <code>http://&lt;IP-da-plaquinha&gt;</code>. Entre com a senha de administrador criada no passo 2.</li><li data-i18n-html="s4b">Baixe o kit da release v1.1.2 (botão no topo), e no painel, em <b>Configuração → Blocklist pronta</b>, escolha o arquivo <code>blocklist.bin</code> do kit e clique em <b>Enviar blocklist do PC</b>. É a lista OISD small, com 69.234 domínios. Antes desse envio, vale só a lista-semente enxuta que vem no firmware.</li>
+    <li data-i18n-html="s4a">Abra o painel em <code>http://xoads.local</code> — se o nome não resolver no seu aparelho/rede, use <code>http://&lt;IP-da-plaquinha&gt;</code>. Entre com a senha de administrador criada no passo 2.</li><li data-i18n-html="s4b">Quando houver versão testada, baixe o kit dela e, no painel, em <b>Configuração → Blocklist pronta</b>, escolha o arquivo <code>blocklist.bin</code> do kit e clique em <b>Enviar blocklist do PC</b>. É a lista OISD small, com 69.234 domínios. Antes desse envio, vale só a lista-semente enxuta que vem no firmware.</li>
     <li data-i18n-html="s4c">Confira no painel se as consultas dos aparelhos estão chegando e sendo bloqueadas — é assim que você sabe se o DNS novo pegou. Estatísticas e diagnóstico (sinal do Wi-Fi, latência do upstream, autoteste) ficam no mesmo painel, bilíngue PT/EN com bandeiras.</li>
   </ol>
 </section>
 
 <section id="recursos">
-  <h2 data-i18n-html="feat_t">Recursos da v1.1.2 (o que existe hoje)</h2>
+  <h2 data-i18n-html="feat_t">Recursos desenhados no firmware (sem versão instalável hoje)</h2>
   <div class="grid">
     <div class="card"><h3 data-i18n-html="f_cat_t">Categorias (opcionais, desligadas por padrão)</h3> <p data-i18n-html="f_cat">Interruptores para adulto, apostas (incluindo bets brasileiras), redes sociais, streaming, jogos e malware/phishing reforçado. São listas curadas dos domínios mais conhecidos (438 entradas, 433 efetivas): cobertura forte dos nomes famosos, <b>não bloqueio total</b> da categoria. Efeitos colaterais de propósito: Social bloqueia os domínios de WhatsApp/Telegram/Discord; Jogos bloqueia os domínios de Steam/Epic/Ubisoft/Riot. Ligue só sabendo disso.</p></div>
     <div class="card"><h3 data-i18n-html="f_safe_t">SafeSearch + YouTube restrito</h3> <p data-i18n-html="f_safe">Interruptor que força SafeSearch nos buscadores suportados e o modo restrito do YouTube, reescrevendo só os hosts reais de busca/vídeo (não Gmail/Drive). Ligar a categoria Adulto também força isso. A lista de “permitir sempre” <b>não</b> vence o SafeSearch. E atenção: forçar SafeSearch não transforma a rede em controle parental completo — app com DNS próprio ou VPN contorna, como qualquer filtro por DNS.</p></div>
@@ -159,7 +139,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
     <div class="card"><h3 data-i18n-html="f_list_t">Atualizar a lista de bloqueio</h3> <p data-i18n-html="f_list">Três caminhos: enviar um novo <code>blocklist.bin</code> pelo painel; colar uma URL HTTPS pública cujo certificado encadeie numa das <b>raízes de CA embutidas</b> no firmware (DigiCert G2/G3, ISRG Root X1/Let's Encrypt, GTS Root R1, GlobalSign R3 e Sectigo R46 — <code>http://</code>, certificado próprio e CA pública fora dessa lista são recusados, mesmo sendo uma CA conhecida) e clicar em “Atualizar blocklist agora”; ou salvar essa URL pra atualização automática semanal — ela só roda com a placa no Wi-Fi, relógio sincronizado via NTP e mais de ~10 min ligada desde o boot; sem NTP válido, a checagem semanal não dispara e a lista fica como está. A lista nova é validada (formato, CRC e ordenação) e escrita no slot inativo (A/B): se algo falhar no meio, a lista ativa anterior é mantida. <b>Capacidade atual: até 72.000 domínios</b> — limite do firmware v1.1.2; placa com flash maior não aumenta esse teto nesta versão, e listas gigantes (200 mil+) não cabem inteiras.</p></div>
     <div class="card"><h3 data-i18n-html="f_ota_t">Atualizar o firmware (OTA)</h3> <p data-i18n-html="f_ota">Depois da primeira gravação, atualização é pelo painel (<b>Sistema → Atualizar firmware</b>), sem cabo: o OTA exige login e recusa downgrade, imagem inválida e <b>imagem factory</b> (a factory é só pro instalador/USB; no OTA vai a imagem de app/OTA da release). O rollback tem janela: a imagem nova só é marcada válida depois de ~1 min saudável ligada; se ela entrar em loop de falha <b>antes</b> disso, tende a voltar pra anterior — depois de marcada válida, não há rollback automático. <b>Mas o OTA não tem assinatura criptográfica</b>: quem tiver a senha de administrador consegue instalar firmware — proteja essa senha e não exponha o painel à internet.</p></div>
   </div>
-  <h3 data-i18n-html="f_more_t">E mais, na v1.1.2</h3> <p data-i18n-html="f_more">Cache de respostas pra rede não ficar lenta; DNS-over-TCP pra respostas grandes; detecção de rastreador escondido atrás de CNAME; proteção contra DNS rebinding (resposta pública apontando pra IP privado é barrada, com exceções exatas que você cadastrar); DoH opcional com TLS validado contra as raízes de CA embutidas no firmware (provedor cuja CA não está nessa lista não conecta; se o DoH falhar, o padrão é cair pra UDP comum — consulta pode vazar em claro — ou ative o “DoH estrito” pra falha virar erro); backup das configurações em JSON, sem senhas; aviso de versão nova ao abrir o painel (a checagem roda ao abrir o painel, com Wi-Fi/internet e relógio sincronizado, no máximo a cada 6 h após uma checagem com sucesso; sem isso o aviso pode não aparecer — e ele só avisa, não atualiza sozinho).</p>
+  <h3 data-i18n-html="f_more_t">E mais, no desenho atual</h3> <p data-i18n-html="f_more">Cache de respostas pra rede não ficar lenta; DNS-over-TCP pra respostas grandes; detecção de rastreador escondido atrás de CNAME; proteção contra DNS rebinding (resposta pública apontando pra IP privado é barrada, com exceções exatas que você cadastrar); DoH opcional com TLS validado contra as raízes de CA embutidas no firmware (provedor cuja CA não está nessa lista não conecta; se o DoH falhar, o padrão é cair pra UDP comum — consulta pode vazar em claro — ou ative o “DoH estrito” pra falha virar erro); backup das configurações em JSON, sem senhas; aviso de versão nova ao abrir o painel (a checagem roda ao abrir o painel, com Wi-Fi/internet e relógio sincronizado, no máximo a cada 6 h após uma checagem com sucesso; sem isso o aviso pode não aparecer — e ele só avisa, não atualiza sozinho).</p>
 </section>
 
 <section id="recuperacao">
@@ -167,12 +147,12 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
   <ul>
     <li data-i18n-html="rec1"><b>Travou?</b> Um watchdog reinicia a plaquinha se ela travar (em torno de 30 s). Se ela ficar fora de vez (energia, tomada, Wi-Fi morto) e for o único DNS, a casa parece ficar sem internet — é o compromisso do DNS secundário, explicado no passo 3.</li>
     <li data-i18n-html="rec2"><b>Wi-Fi caiu ou mudou?</b> Ela continua tentando reconectar e, depois de ~45 s fora, reabre a rede <code>XoAds-Setup</code> (senha pública <code>xoads-setup</code>) pra você corrigir sem resetar. Enquanto o Wi-Fi não volta, esse AP de recuperação fica em ciclo: <b>~30 min aberto, ~10 min fechado</b>, reabrindo sozinho. Se ele estiver na fase fechada, um <b>toque curto no BOOT</b> (apertar e soltar, ~0,2–5 s, com a placa ligada há pelo menos 15 s) reabre na hora — sem segurar até 5 s, que é reset de fábrica. Numa placa já configurada, esse formulário de recuperação exige a senha de administrador atual — a senha pública do ponto de acesso, sozinha, não libera painel nem API.</li>
-    <li data-i18n-html="rec3"><b>Esqueceu a senha de administrador ou quer começar do zero?</b> Segurar o botão BOOT por 5 s ou mais (com a placa ligada há pelo menos 15 s) faz reset de fábrica — diferente do toque curto acima, que só reabre o AP de recuperação: apaga Wi-Fi, senha e blocklist, e ela volta ao passo 2. Também dá pra regravar pelo instalador desta página. Backup de configurações exportado antes ajuda a remontar — ele não contém senhas, então elas precisam ser recriadas.</li>
+    <li data-i18n-html="rec3"><b>Esqueceu a senha de administrador ou quer começar do zero?</b> Segurar o botão BOOT por 5 s ou mais (com a placa ligada há pelo menos 15 s) faz reset de fábrica — diferente do toque curto acima, que só reabre o AP de recuperação: apaga Wi-Fi, senha e blocklist, e ela volta ao passo 2. Quando o instalador voltar, também dará pra regravar por esta página. Backup de configurações exportado antes ajuda a remontar — ele não contém senhas, então elas precisam ser recriadas.</li>
   </ul>
 </section>
 
 <section id="limitacoes">
-  <h2 data-i18n-html="lim_t">Limitações honestas da v1.1.2</h2>
+  <h2 data-i18n-html="lim_t">Limitações honestas</h2>
   <ul>
     <li data-i18n-html="lim1"><b>Não testada em placa real.</b> Compila pras duas placas e passa nos testes automatizados de host, mas comportamento em hardware de verdade (Wi-Fi, calor, fonte fraca, roteador específico) ainda não foi comprovado. Trate como pré-release.</li><li data-i18n-html="lim2"><b>Sem servidor DNS IPv6.</b> Se o roteador anuncia DNS IPv6, aparelhos podem usar ele e fugir do filtro sem sintoma. Desative o anúncio de DNS IPv6 no roteador (ou o IPv6 da LAN) se quiser o filtro valendo.</li>
     <li data-i18n-html="lim3"><b>Painel em HTTP puro na rede local.</b> Senhas trafegam em claro dentro da sua rede. Não faça port-forward do painel pra internet e não exponha a plaquinha fora da LAN; a proteção dela foi pensada pra rede doméstica, não pra internet aberta.</li><li data-i18n-html="lim4"><b>OTA sem assinatura criptográfica.</b> Login + validações existem, mas não há assinatura que prove a origem do firmware: quem tem a senha de administrador instala o que quiser. Senha forte e painel só na LAN são a mitigação atual.</li>
@@ -183,7 +163,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 
 <section id="candidata-futuro">
   <h2 data-i18n-html="fut_t">Candidata e plano futuro (não é o que você instala hoje)</h2>
-  <div class="card candidate"><h3 data-i18n-html="fut_c_t">🟡 Candidata v1.1.3 — em revisão</h3> <p data-i18n-html="fut_c">Status, sem enfeite: <b>em revisão, não publicada e não testada em placa</b>. Não há download dela nesta página, não há data e não há promessa de que seja publicada ou do que traga se for. O que dá pra instalar e baixar hoje continua sendo a v1.1.2 pré-release, com os recursos e limitações descritos acima.</p></div>
+  <div class="card candidate"><h3 data-i18n-html="fut_c_t">🟡 Candidata v1.1.3 — em revisão</h3> <p data-i18n-html="fut_c">Status, sem enfeite: <b>em revisão, não publicada e não testada em placa</b>. Não há download dela nesta página, não há data e não há promessa de que seja publicada ou do que traga se for. Hoje não há o que instalar: o instalador está suspenso pelo bug do painel nas v1.1.1/v1.1.2, e a correção r11.2 aguarda teste em placa.</p></div>
   <h3 data-i18n-html="fut_p_t">🔵 Plano futuro — modos seguro e capacidade (em estudo)</h3> <p data-i18n-html="fut_p_i">Isto é plano, não recurso: pode mudar de desenho, pode não sair, e não tem data. A ideia é deixar a pessoa escolher a prioridade, sabendo o preço de cada uma:</p>
   <div class="grid">
     <div class="card future"><h3 data-i18n-html="fut_safe_t">Modo seguro — prioridade: a casa não ficar sem internet</h3> <p data-i18n-html="fut_safe"><b>Vantagem esperada:</b> se algo der errado (placa, lista ou rede), o sistema tenderia a relaxar a proteção em vez de deixar a casa sem resolver nomes. <b>Desvantagens:</b> o risco central é <b>disparo falso</b> — ele concluir que há problema quando não há, relaxar sem necessidade e deixar anúncio passar nesse período; e uma postura mais conservadora pode significar teto de lista menor ou bloqueio menos agressivo. Quanto disso se confirma, só teste em placa real diria.</p></div>
@@ -192,10 +172,10 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </section>
 
 <section id="sha256">
-  <h2 data-i18n-html="hash_t">Confira o SHA256 antes de gravar</h2> <p data-i18n-html="hash_i">Estes são os hashes SHA256 das imagens factory <b>v1.1.2</b> que o instalador desta página grava hoje. Baixou o .bin pela release? Confira antes de gravar: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, dentro da pasta docs) ou <code>certutil -hashfile arquivo.bin SHA256</code> (Windows). Se não bater, não grave — baixe de novo.</p>
+  <h2 data-i18n-html="hash_t">Hashes SHA256 históricos (não grave)</h2> <p data-i18n-html="hash_i">Hashes históricos das imagens factory <b>v1.1.2</b>, mantidos só para conferência de quem já baixou. <b>Não grave essas imagens</b>: elas têm o bug crítico do painel e o instalador está suspenso.</p>
   <ul class="hashlist">
-    <li><span data-i18n-html="hash_classic">ESP32 clássica</span> — <a href="firmware/XoAds-v1.1.2-ESP32-factory.bin"><code>XoAds-v1.1.2-ESP32-factory.bin</code></a><br><code class="hash">0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb</code></li>
-    <li>ESP32-C3 — <a href="firmware/XoAds-v1.1.2-ESP32-C3-factory.bin"><code>XoAds-v1.1.2-ESP32-C3-factory.bin</code></a><br><code class="hash">53bfa45fa2f13e63b03fcc5ecc8fc37980cfa8e70db9796725b0e332b54e0f24</code></li>
+    <li><span data-i18n-html="hash_classic">ESP32 clássica</span> — <code>XoAds-v1.1.2-ESP32-factory.bin</code><br><code class="hash">0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb</code></li>
+    <li>ESP32-C3 — <code>XoAds-v1.1.2-ESP32-C3-factory.bin</code><br><code class="hash">53bfa45fa2f13e63b03fcc5ecc8fc37980cfa8e70db9796725b0e332b54e0f24</code></li>
   </ul>
   <p><a class="btn alt" href="SHA256SUMS.txt" data-i18n-html="hash_dl">Baixar SHA256SUMS.txt</a></p>
 </section>
@@ -206,28 +186,19 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
   <details><summary data-i18n-html="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n-html="a2">Com a categoria Jogos desligada, o esperado é funcionar normalmente, inclusive download — os arquivos vêm de CDNs que não estão na lista padrão. Com Jogos ligada, Steam/Epic/Ubisoft/Riot são barrados de propósito. O mesmo vale pra categoria Social com WhatsApp, Telegram e Discord.</p></details>
   <details><summary data-i18n-html="q3">E se a plaquinha cair?</summary><p data-i18n-html="a3">Se travar, o watchdog tende a reiniciar ela em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja o passo 3.</p></details>
   <details><summary data-i18n-html="q4">Precisa deixar um PC ligado?</summary><p data-i18n-html="a4">Não: só a plaquinha numa fonte USB, com consumo esperado em torno de 0,5 W (ainda não medido em placa real). O PC só entra na primeira gravação e, se quiser, pra baixar a blocklist do kit.</p></details>
-  <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Ainda não. A v1.1.2 compila para ESP32 clássica e ESP32-C3 e passa nos testes automatizados de host, mas o primeiro teste em hardware real está pendente — por isso ela é pré-release, e por isso esta página evita prometer comportamento que ainda não foi medido. A candidata v1.1.3 também não foi testada nem publicada.</p></details>
-  <details><summary data-i18n-html="q6">Como atualizo?</summary><p data-i18n-html="a6">Da 1.1.1 pra 1.1.2: o caminho previsto é OTA pelo painel, mantendo as configurações. Da 1.1.0 ou anterior: regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição), o que apaga Wi-Fi, senha de administrador e blocklist — exporte um backup antes, configure de novo depois e reenvie a blocklist. E não envie a imagem factory no OTA (ela é recusada; factory é só pro instalador/USB) — use a imagem de app/OTA da release.</p></details>
+  <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Ainda não — e foi a falta desse teste que deixou o bug do painel passar: as v1.1.1/v1.1.2 compilam e passam nos testes de host, mas o painel/setup nunca carrega nelas. O instalador está suspenso até a correção r11.2 passar no teste em placa real, começando por setup e painel.</p></details>
+  <details><summary data-i18n-html="q6">Como atualizo?</summary><p data-i18n-html="a6">Não atualize para a v1.1.1/v1.1.2: elas têm o bug crítico do painel e o instalador está suspenso. Quem já gravou uma delas não tem OTA (sem login no painel) — a recuperação é regravar por USB quando houver uma versão testada em placa.</p></details>
   <details><summary data-i18n-html="q7">Um site legítimo quebrou. E agora?</summary><p data-i18n-html="a7">Pause a proteção por 5 min no painel e recarregue o site (se não voltar na hora, pode ser cache do aparelho da resposta bloqueada — espere ~1 min e recarregue): se voltar, era o bloqueio. Aí libere o domínio em “Permitir sempre” (ou em 1 clique nas consultas recentes, se o log estiver ligado) e retome a proteção. Depois de retomar, respostas reais em cache (da plaquinha ou do aparelho) podem valer até o TTL expirar, então anúncio pode passar um tempo — isso não quer dizer que a pausa ficou presa. Se não voltar nem pausado, o problema provavelmente é outro (DNS do aparelho, IPv6, o próprio site).</p></details>
 </section>
 
 <footer>
-  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Hoje: pré-release v1.1.2, ainda não testada em placa real · Candidata v1.1.3 em revisão, não publicada · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
+  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Hoje: instalador suspenso — bug crítico do painel nas v1.1.1/v1.1.2 · Correção r11.2 local, aguardando teste em placa · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
 </footer>
 </main>
-<dialog id="noport" aria-labelledby="noport-title" aria-describedby="noport-body">
-  <div class="noport-box">
-    <h2 id="noport-title"></h2>
-    <div id="noport-body"></div>
-    <div class="noport-actions">
-      <button type="button" class="cancel" id="noport-cancel"></button>
-      <button type="button" class="retry" id="noport-retry"></button>
-    </div>
-  </div>
-</dialog>
 <script>
 const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},en:{
-"badge": "⚠️ Pre-release v1.1.2 — not yet tested on real hardware",
+"badge": "🛑 Installer suspended — critical panel bug in v1.1.1/v1.1.2",
+"suspended": "<b>🛑 Installer suspended — do not flash v1.1.1 or v1.1.2.</b> An audit found a critical bug in those versions: the admin panel and the first-setup screen <b>never load</b> (the response is blocked by an <code>availableForWrite()</code> call that always returns zero on ESP32), so a new board cannot be configured and there is no login, upload or OTA. That is why the install button and the manifest were removed from this page. The fix (r11.2) already exists locally but <b>has not been tested on a real board yet</b> — the installer only returns after the physical test, starting by opening the setup screen and the panel. <b>Already flashed v1.1.1/v1.1.2?</b> Do not try OTA: recovery is reflashing over USB once a tested version exists. Old releases stay on GitHub as history only — do not use them to install.",
 "h1": "Ads all over the house? Shoo.",
 "sub": "A tiny ESP32 board becomes your network's DNS and tends to block ads and trackers on phones, TVs, PCs and apps — when they come from domains separate from the content and the devices actually use this DNS. No blocker to install on each device.",
 "install": "Install from your browser",
@@ -238,10 +209,10 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "updatenote": "<b>⚠️ Upgrading?</b> From v1.1.1 to v1.1.2, the intended path is OTA from the panel, keeping your settings. From v1.1.0 (or older) the partition table changed: reflashing from here/USB is required (OTA cannot move partitions) and <b>erases the Wi-Fi settings, the admin password and the blocklist</b> — export a backup first, set it up again and re-upload the blocklist afterwards.",
 "states_t": "Three states, kept separate",
 "states_i": "So what exists doesn't get mixed up with what is under review or just a plan, this page labels everything in three states — in Portuguese and in English, with the same content:",
-"st1_t": "🟢 Today: v1.1.2 (pre-release)",
-"st1": "This is the version this page's installer flashes and the one in the release download. Everything this page describes as a feature is a feature of <b>this version</b>. It has <b>not been tested on real hardware yet</b>: it compiles for both boards and the automated host tests pass, but the first hardware test is still pending. Use at your own risk.",
+"st1_t": "🔴 Today: installer suspended (v1.1.1/v1.1.2 critical bug)",
+"st1": "v1.1.1 and v1.1.2 have the panel/setup bug that never loads (<code>availableForWrite()</code> always zero). The installer and manifest were removed from this page and <b>there is no installable version today</b>. The features below describe the firmware design, not an invitation to flash. If you already flashed, recovery is over USB once a tested version exists.",
 "st2_t": "🟡 Candidate: v1.1.3 (under review)",
-"st2": "There is a v1.1.3 candidate <b>under review</b>. It is <b>not published, has not been tested on a board</b>, and has <b>no download on this page</b>. There is no date and no promise that it will ship, or of what it would bring. Meanwhile, the installer and the release stay on v1.1.2.",
+"st2": "There is a v1.1.3 candidate <b>under review</b>. It is <b>not published, has not been tested on a board</b>, and has <b>no download on this page</b>. The panel-bug fix (r11.2) is in it, locally, awaiting the real-board test — starting with setup and panel. No download, no date.",
 "st3_t": "🔵 Future plan: safe and capacity modes",
 "st3": "An idea under study, with <b>no date and no promise</b> it will be implemented: a <b>safe mode</b> (priority: not taking the house offline; risk: a false trigger relaxing protection unnecessarily) and a <b>capacity mode</b> (priority: a bigger list, corrected estimate of <b>~115k–124k</b> domains, <b>not measured</b> on a board). Details and downsides in their own section below.",
 "what_t": "What it is, in plain language",
@@ -262,10 +233,11 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "board1": "<b>Recommended: ESP32-C3 Super Mini</b> (4 MB flash). Price reference seen on Shopee Brazil in Dec/2026: ~R$ 24.90 — prices change, check before buying.",
 "board2": "<b>Also works: classic ESP32</b> (e.g. DevKit) with 4 MB flash and Wi-Fi. In v1.1.2, ESP32-S3 is not supported; ESP8266, ESP32-H2 (no Wi-Fi) and 2 MB modules don't work for this firmware.",
 "board3": "You also need a <b>USB data cable</b> for the first flash (a charge-only cable can't talk to the computer) and, afterwards, a USB power supply to keep the board on near the router, with good 2.4 GHz Wi-Fi signal.",
-"steps_t": "Full step by step",
-"s1_t": "Step 1 — Flash the board from your browser",
+"steps_warn": "<b>🛑 Do not follow these steps now.</b> They stay here only as a reference for <b>when a board-tested version exists</b>. Today the installer is suspended and v1.1.1/v1.1.2 must not be flashed (panel/setup never loads).",
+"steps_t": "Step by step (reference — only once a tested version exists)",
+"s1_t": "Step 1 — Flash the board from your browser (suspended today)",
 "s1a": "Open this page in <b>Chrome or Edge on a computer</b> (flashing uses Web Serial; don't count on Firefox/Safari, and in Brave it may not work). The page must be on HTTPS — the published one is.",
-"s1b": "Plug the board in over USB with the data cable and click <b>“Install from your browser”</b> (top of this page). Pick the board's serial port in the browser dialog and confirm. The installer detects ESP32-C3 vs. classic and flashes the matching v1.1.2 image.",
+"s1b": "Plug the board in over USB with the data cable and when the installer returns, click <b>“Install from your browser”</b>, pick the serial port and confirm. <b>Today there is no button and no image to flash.</b>",
 "s1c": "If the browser asks to erase the board, accept on a new board or when reflashing from v1.1.0 or older — knowing it erases saved Wi-Fi, admin password and blocklist. Don't unplug mid-flash.",
 "s1d": "If the port doesn't show up, swap the cable (it must carry data), try another USB port and, if your board has BOOT/RST buttons, hold BOOT, tap RST/EN, release BOOT and try again.",
 "s2_t": "Step 2 — First setup (XoAds-Setup network)",
@@ -281,9 +253,9 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "s3e": "If the ISP router locks that option, you can configure device by device (Windows/Android/iPhone/TV: manual DNS = board IP; on Android, “Private DNS” set to Off). Quick test on a PC: <code>nslookup doubleclick.net &lt;board-IP&gt;</code> should answer <code>0.0.0.0</code> in the default block mode (or <code>NXDOMAIN</code>, if you switched it) if the domain is on the loaded list; <code>nslookup example.com &lt;board-IP&gt;</code> should resolve normally.",
 "s4_t": "Step 4 — Panel and blocklist",
 "s4a": "Open the panel at <code>http://xoads.local</code> — if the name doesn't resolve on your device/network, use <code>http://&lt;board-IP&gt;</code>. Log in with the admin password created in step 2.",
-"s4b": "Download the v1.1.2 release kit (button at the top), and in the panel, under <b>Settings → Ready blocklist</b>, pick the kit's <code>blocklist.bin</code> file and click <b>Upload blocklist from PC</b>. That's the OISD small list, with 69,234 domains. Before this upload, only the slim seed list built into the firmware applies.",
+"s4b": "Once a tested version exists, download its kit and, in the panel, under <b>Settings → Ready blocklist</b>, pick the kit's <code>blocklist.bin</code> file and click <b>Upload blocklist from PC</b>. That's the OISD small list, with 69,234 domains. Before this upload, only the slim seed list built into the firmware applies.",
 "s4c": "Check in the panel whether device queries are arriving and being blocked — that's how you know the new DNS took effect. Statistics and diagnostics (Wi-Fi signal, upstream latency, self-test) live in the same panel, bilingual PT/EN with flags.",
-"feat_t": "v1.1.2 features (what exists today)",
+"feat_t": "Features designed into the firmware (no installable version today)",
 "f_cat_t": "Categories (optional, off by default)",
 "f_cat": "Toggles for adult, gambling (including Brazilian betting sites), social media, streaming, games and reinforced malware/phishing. These are curated lists of the best-known domains (438 entries, 433 effective): strong coverage of famous names, <b>not total blocking</b> of a category. Deliberate side effects: Social blocks the domains of WhatsApp/Telegram/Discord; Games blocks the domains of Steam/Epic/Ubisoft/Riot. Turn them on knowing that.",
 "f_safe_t": "SafeSearch + YouTube Restricted",
@@ -301,8 +273,8 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "rec_t": "If something goes wrong (recovery)",
 "rec1": "<b>Hung?</b> A watchdog restarts the board if it hangs (around 30 s). If it stays down for good (power, unplugged, dead Wi-Fi) and it's the only DNS, the house looks offline — that's the secondary-DNS trade-off explained in step 3.",
 "rec2": "<b>Wi-Fi down or changed?</b> It keeps trying to reconnect and, after ~45 s out, reopens the <code>XoAds-Setup</code> network (public password <code>xoads-setup</code>) so you can fix it without resetting. While Wi-Fi stays down, that recovery AP cycles: <b>~30 min open, ~10 min closed</b>, reopening on its own. If it's in the closed phase, a <b>short BOOT press</b> (press and release, ~0.2–5 s, with the board on for at least 15 s) reopens it right away — don't hold it to 5 s, which is a factory reset. On an already-configured board, that recovery form requires the current admin password — the access point's public password alone unlocks neither panel nor API.",
-"rec3": "<b>Forgot the admin password or want a fresh start?</b> Holding the BOOT button for 5 s or more (with the board on for at least 15 s) does a factory reset — unlike the short press above, which only reopens the recovery AP: it erases Wi-Fi, password and blocklist, and it's back to step 2. You can also reflash from this page's installer. A settings backup exported beforehand helps rebuild — it contains no passwords, so those must be recreated.",
-"lim_t": "Honest limitations of v1.1.2",
+"rec3": "<b>Forgot the admin password or want a fresh start?</b> Holding the BOOT button for 5 s or more (with the board on for at least 15 s) does a factory reset — unlike the short press above, which only reopens the recovery AP: it erases Wi-Fi, password and blocklist, and it's back to step 2. Once the installer returns, you will also be able to reflash from this page. A settings backup exported beforehand helps rebuild — it contains no passwords, so those must be recreated.",
+"lim_t": "Honest limitations",
 "lim1": "<b>Not tested on real hardware.</b> It compiles for both boards and passes the automated host tests, but behavior on actual hardware (Wi-Fi, heat, weak power supply, your specific router) hasn't been proven yet. Treat it as a pre-release.",
 "lim2": "<b>No IPv6 DNS server.</b> If the router advertises IPv6 DNS, devices may use it and bypass the filter silently. Turn off IPv6 DNS advertisement in the router (or LAN IPv6) if you want the filter to apply.",
 "lim3": "<b>Panel is plain HTTP on your local network.</b> Passwords travel in clear text inside your network. Don't port-forward the panel to the internet and don't expose the board outside the LAN; its protections were designed for a home network, not the open internet.",
@@ -312,15 +284,15 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "lim7": "<b>2.4 GHz Wi-Fi only</b>, with cheap-board performance: cache and concurrent-query limits exist so it doesn't become a bottleneck in a typical home, but a very large network or very heavy use can hit those limits — and that hasn't been measured on real hardware yet.",
 "fut_t": "Candidate and future plan (not what you install today)",
 "fut_c_t": "🟡 v1.1.3 candidate — under review",
-"fut_c": "Status, unvarnished: <b>under review, not published and not tested on a board</b>. There's no download for it on this page, no date, and no promise it will be published or what it would bring if it is. What you can install and download today remains the v1.1.2 pre-release, with the features and limitations described above.",
+"fut_c": "Status, unvarnished: <b>under review, not published and not tested on a board</b>. There is no download for it on this page, no date, and no promise it will be published. Today there is nothing to install: the installer is suspended over the panel bug in v1.1.1/v1.1.2, and the r11.2 fix awaits a board test.",
 "fut_p_t": "🔵 Future plan — safe and capacity modes (under study)",
 "fut_p_i": "This is a plan, not a feature: the design may change, it may never ship, and it has no date. The idea is letting you pick the priority, knowing each one's price:",
 "fut_safe_t": "Safe mode — priority: the house doesn't lose internet",
 "fut_safe": "<b>Expected advantage:</b> if something goes wrong (board, list or network), the system would tend to relax protection instead of leaving the house unable to resolve names. <b>Downsides:</b> the central risk is a <b>false trigger</b> — concluding there's a problem when there isn't, relaxing unnecessarily and letting ads through in that window; and a more conservative stance may mean a lower list ceiling or less aggressive blocking. How much of this holds up, only real-hardware testing would tell.",
 "fut_cap_t": "Capacity mode — priority: a bigger list",
 "fut_cap": "<b>Expected advantage:</b> fitting a much bigger list than today's 72,000 domains — the <b>corrected estimate is ~115k–124k domains</b>. <b>Downsides and uncertainties:</b> it's a paper estimate, <b>not measured</b> on real hardware, and may not hold up; a bigger list can bring more false positives (legitimate sites blocked) and demand more from the board during update/validation; and this design's safety margins still need to be proven in testing before any promise.",
-"hash_t": "Check the SHA256 before flashing",
-"hash_i": "These are the SHA256 hashes of the <b>v1.1.2</b> factory images this page's installer flashes today. Downloaded the .bin from the release? Verify it before flashing: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, inside the docs folder) or <code>certutil -hashfile file.bin SHA256</code> (Windows). If it doesn't match, don't flash it — download it again.",
+"hash_t": "Historical SHA256 hashes (do not flash)",
+"hash_i": "Historical hashes of the <b>v1.1.2</b> factory images, kept only so whoever already downloaded them can verify. <b>Do not flash these images</b>: they carry the critical panel bug and the installer is suspended.",
 "hash_classic": "Classic ESP32",
 "hash_dl": "Download SHA256SUMS.txt",
 "faq_t": "Frequently asked questions",
@@ -333,12 +305,12 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "q4": "Do I need a PC running all the time?",
 "a4": "No: just the board on a USB power supply, expected draw around 0.5 W (not yet measured on real hardware). The PC only comes in for the first flash and, if you want, to download the kit's blocklist.",
 "q5": "Has it been tested on a real board?",
-"a5": "Not yet. v1.1.2 compiles for classic ESP32 and ESP32-C3 and passes the automated host tests, but the first real-hardware test is pending — that's why it's a pre-release, and why this page avoids promising behavior that hasn't been measured yet. The v1.1.3 candidate hasn't been tested or published either.",
+"a5": "Not yet — and the missing test is what let the panel bug through: v1.1.1/v1.1.2 compile and pass host tests, but the panel/setup never loads on them. The installer is suspended until the r11.2 fix passes on a real board, starting with setup and panel.",
 "q6": "How do I upgrade?",
-"a6": "From 1.1.1 to 1.1.2: the intended path is OTA from the panel, keeping settings. From 1.1.0 or older: reflash via the installer/USB (the partition table changed; OTA cannot move partitions), which erases Wi-Fi, admin password and blocklist — export a backup first, set the board up again afterwards, and re-upload the blocklist. And don't send the factory image over OTA (it's refused; factory is only for the installer/USB) — use the release's app/OTA image.",
+"a6": "Do not update to v1.1.1/v1.1.2: they carry the critical panel bug and the installer is suspended. If you already flashed one, there is no OTA (no panel login) — recovery is reflashing over USB once a board-tested version exists.",
 "q7": "A legitimate site broke. Now what?",
 "a7": "Pause protection for 5 min in the panel and reload the site (if it doesn't come back right away, it may be the device caching the blocked answer — wait ~1 min and reload): if it comes back, it was the blocking. Then allow the domain under “Always allow” (or in one click from recent queries, if the log is on) and resume protection. After resuming, cached real answers (on the board or the device) can apply until their TTL expires, so ads may get through for a while — that doesn't mean the pause is stuck. If it doesn't come back even paused, the problem is probably elsewhere (device DNS, IPv6, the site itself).",
-"foot": "A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Today: v1.1.2 pre-release, not yet tested on real hardware · v1.1.3 candidate under review, not published · Safe/capacity modes are a future plan, no date, no promise.",
+"foot": "A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Today: installer suspended — critical panel bug in v1.1.1/v1.1.2 · r11.2 fix local, awaiting board test · Safe/capacity modes are a future plan, no date, no promise.",
 "title": "🚫 Xô Ads — whole-home ad blocking on an ESP32"
 }};
 const orig={};
@@ -361,76 +333,6 @@ function setLang(l){
 document.getElementById("lang-pt").onclick=()=>setLang("pt");
 document.getElementById("lang-en").onclick=()=>setLang("en");
 
-/* esp-web-tools 10.5.2 (vendored, pinned) has no i18n for its
-   "No port selected" dialog: the strings are hard-coded in English and
-   there is no lang attribute/translation hook in this bundle. So this
-   page intercepts that one dialog and shows its own PT/EN version,
-   following the flag selected above. The vendored files, manifest and
-   firmware are untouched. Other installer dialogs remain the library's. */
-const NOPORT={
-pt:{title:"Nenhuma porta selecionada",cancel:"Cancelar",retry:"Tentar de novo",
- intro:"Se você não selecionou uma porta porque o aparelho não apareceu na lista, tente o seguinte:",
- android:"Confira se o aparelho está conectado neste celular ou tablet. A maioria dos celulares precisa de um adaptador USB OTG ou de um cabo USB-C para conectar.",
- computer:"Confira se o aparelho está conectado neste computador (o que está com o navegador aberto nesta página).",
- light:"A maioria dos aparelhos tem uma luzinha quando está ligada. Se o seu tiver, confira se ela está acesa.",
- cable:"Confira se o cabo USB serve para dados e não é só de carregamento.",
- linux:"No Linux, confira se o seu usuário está no grupo <code>dialout</code>, que dá permissão de acesso ao aparelho: <code>sudo usermod -a -G dialout SeuUsuario</code>. Pode ser preciso sair e entrar de novo, ou reiniciar.",
- androidDrivers:"No Android não precisa instalar driver. Se o aparelho continuar sem aparecer, o chip USB dele pode ainda não ser suportado no Android. Tente de novo num computador.",
- drivers:"Confira se os drivers certos estão instalados. Estes são os dos chips mais comuns em aparelhos ESP:",blue:" (baixe pelo botão azul da página)"},
-en:{title:"No port selected",cancel:"Cancel",retry:"Try again",
- intro:"If you didn't select a port because you didn't see your device listed, try the following steps:",
- android:"Make sure that the device is plugged into this phone or tablet. Most phones need a USB OTG adapter or a USB-C cable to connect to a device.",
- computer:"Make sure that the device is connected to this computer (the one that runs the browser that shows this website).",
- light:"Most devices have a tiny light when it is powered on. If yours has one, make sure it is on.",
- cable:"Make sure that the USB cable you use can be used for data and is not a power-only cable.",
- linux:"If you are using a Linux flavor, make sure that your user is part of the <code>dialout</code> group so it has permission to access the device. <code>sudo usermod -a -G dialout YourUserName</code> You may need to log out &amp; back in or reboot to activate the new group access.",
- androidDrivers:"No drivers are needed on Android. If your device still isn't listed, its USB chip may not be supported on Android yet. Try again from a computer instead.",
- drivers:"Make sure you have the right drivers installed. Below are the drivers for common chips used in ESP devices:",blue:" (download via the blue button on that page)"}};
-const noportDlg=document.getElementById("noport");
-let libRetry=null;
-function renderNoPort(){
-  const t=NOPORT[currentLang],ua=navigator.userAgent;
-  const android=/Android/.test(ua),linux=/Linux/.test(navigator.platform||"")&&!android;
-  document.getElementById("noport-title").textContent=t.title;
-  document.getElementById("noport-cancel").textContent=t.cancel;
-  document.getElementById("noport-retry").textContent=t.retry;
-  let steps="<li>"+(android?t.android:t.computer)+"</li><li>"+t.light+"</li><li>"+t.cable+"</li>";
-  if(linux)steps+="<li>"+t.linux+"</li>";
-  if(android)steps+="<li>"+t.androidDrivers+"</li>";
-  else steps+="<li>"+t.drivers+"<ul>"
-    +'<li>CP2102: <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers" target="_blank" rel="noopener">Windows &amp; Mac</a></li>'
-    +'<li>CH342, CH343, CH9102: <a href="https://www.wch.cn/downloads/CH343SER_ZIP.html" target="_blank" rel="noopener">Windows</a>, <a href="https://www.wch.cn/downloads/CH34XSER_MAC_ZIP.html" target="_blank" rel="noopener">Mac</a>'+t.blue+"</li>"
-    +'<li>CH340, CH341: <a href="https://www.wch.cn/downloads/CH341SER_ZIP.html" target="_blank" rel="noopener">Windows</a>, <a href="https://www.wch.cn/downloads/CH341SER_MAC_ZIP.html" target="_blank" rel="noopener">Mac</a>'+t.blue+"</li>"
-    +"</ul></li>";
-  document.getElementById("noport-body").innerHTML="<p>"+t.intro+"</p><ol>"+steps+"</ol>";
-}
-function closeLibNoPort(retry){
-  const cb=libRetry;libRetry=null;
-  if(noportDlg.open)noportDlg.close();
-  if(retry&&typeof cb==="function")cb();
-}
-document.getElementById("noport-cancel").onclick=()=>closeLibNoPort(false);
-document.getElementById("noport-retry").onclick=()=>closeLibNoPort(true);
-noportDlg.addEventListener("cancel",e=>{e.preventDefault();closeLibNoPort(false);});
-new MutationObserver(muts=>{
-  for(const m of muts)for(const n of m.addedNodes){
-    if(n.nodeType!==1)continue;
-    const el=n.matches&&n.matches("ewt-no-port-picked-dialog")?n:(n.querySelector?n.querySelector("ewt-no-port-picked-dialog"):null);
-    if(el){
-      /* Remove (don't just hide) the library element before its inner
-         dialog can showModal() into the top layer and make this overlay
-         inert; keep only its retry callback. */
-      libRetry=typeof el.doTryAgain==="function"?el.doTryAgain:null;
-      el.remove();renderNoPort();
-      if(!noportDlg.open)noportDlg.showModal();
-      document.getElementById("noport-retry").focus();
-    }
-  }
-}).observe(document.body,{childList:true,subtree:true});
-const _setLang=setLang;
-setLang=function(l){_setLang(l);if(noportDlg.open)renderNoPort();};
-document.getElementById("lang-pt").onclick=()=>setLang("pt");
-document.getElementById("lang-en").onclick=()=>setLang("en");
 </script>
 </body>
 </html>

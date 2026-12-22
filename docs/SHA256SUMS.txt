@@ -1,4 +1,7 @@
-# Xô Ads v1.1.2 factory images — verify with:
+# SUSPENDED 2026-12-22: v1.1.1/v1.1.2 critical panel/setup bug
+# (availableForWrite). Do NOT flash these images; installer removed
+# from the site until r11.2 passes a real-board test (setup/panel first).
+# Historical hashes only, for whoever already downloaded them:
 #   sha256sum -c SHA256SUMS.txt        (Linux/macOS, in docs/)
 #   certutil -hashfile <file> SHA256   (Windows, compare by eye)
 0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb  firmware/XoAds-v1.1.2-ESP32-factory.bin
