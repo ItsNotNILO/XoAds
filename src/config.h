@@ -9,7 +9,7 @@
 
 #define DNS_PORT 53
 #define MAX_PACKET 1024                     // EDNS-friendly ceiling we forward
-#define PENDING_SLOTS 20                    // concurrent upstream queries
+#define PENDING_SLOTS 32                    // concurrent upstream queries (anti-flood headroom)
 #define PENDING_PER_CLIENT 8                // per client (NAT households share one IP)
 #define CACHE_ENTRIES 32                    // full-response LRU (see main.cpp)
 #define CACHE_MAX_PACKET 320

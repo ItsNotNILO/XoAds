@@ -554,5 +554,139 @@ class TestAtomicWrite(ToolTestCase):
         self.assertEqual(leftovers, [])
 
 
+class FakeResponse:
+    """Minimal urlopen response: context manager, headers, chunked read."""
+
+    def __init__(self, body, url="https://lists.example.com/list.txt",
+                 headers=None):
+        self._body = body
+        self._pos = 0
+        self._url = url
+        self.headers = headers if headers is not None else {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def geturl(self):
+        return self._url
+
+    def read(self, size=-1):
+        if size is None or size < 0:
+            size = len(self._body) - self._pos
+        chunk = self._body[self._pos:self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+
+class FakeOpener:
+    def __init__(self, response):
+        self.response = response
+        self.calls = []
+
+    def open(self, req, timeout=None):
+        self.calls.append((req.full_url, timeout))
+        return self.response
+
+
+class TestSourceFetching(ToolTestCase):
+    """https-only, no redirect downgrade, size caps, timeout."""
+
+    def test_http_and_other_schemes_refused_before_network(self):
+        opener = FakeOpener(FakeResponse(b"example.com\n"))
+        for src in ["http://lists.example.com/list.txt",
+                    "ftp://lists.example.com/list.txt",
+                    "file:///etc/passwd"]:
+            with self.assertRaises(bb.SourceError, msg=src) as ctx:
+                bb.read_source(src, opener=opener)
+            self.assertIn("only https://", str(ctx.exception))
+        self.assertEqual(opener.calls, [])  # never touched the network
+
+    def test_http_source_fails_build_and_writes_nothing(self):
+        code, _, err = self.run_tool(
+            ["-o", self.out, "http://lists.example.com/list.txt"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("only https://", err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_https_download_passes_timeout(self):
+        opener = FakeOpener(FakeResponse(b"example.com\n"))
+        data = bb.read_source("https://lists.example.com/list.txt",
+                              timeout=7, opener=opener)
+        self.assertEqual(data, b"example.com\n")
+        self.assertEqual(opener.calls,
+                         [("https://lists.example.com/list.txt", 7)])
+
+    def test_redirect_downgrade_refused(self):
+        handler = bb._HttpsOnlyRedirectHandler()
+        req = bb.urllib.request.Request("https://lists.example.com/a")
+        with self.assertRaises(bb.SourceError) as ctx:
+            handler.redirect_request(
+                req, None, 302, "Found", {},
+                "http://lists.example.com/b")
+        self.assertIn("no downgrade", str(ctx.exception))
+        # https -> https redirect is fine and keeps the request.
+        new_req = handler.redirect_request(
+            req, None, 302, "Found", {}, "https://cdn.example.com/b")
+        self.assertEqual(new_req.full_url, "https://cdn.example.com/b")
+
+    def test_final_url_not_https_refused(self):
+        # Even if some opener followed a downgrade, the result is refused.
+        opener = FakeOpener(FakeResponse(
+            b"example.com\n", url="http://lists.example.com/list.txt"))
+        with self.assertRaises(bb.SourceError):
+            bb.read_source("https://lists.example.com/list.txt",
+                           opener=opener)
+
+    def test_oversized_download_refused_while_streaming(self):
+        opener = FakeOpener(FakeResponse(b"x" * 10000))
+        with self.assertRaises(bb.SourceError) as ctx:
+            bb.read_source("https://lists.example.com/big.txt",
+                           max_bytes=1000, opener=opener)
+        self.assertIn("cap", str(ctx.exception))
+
+    def test_content_length_over_cap_refused_up_front(self):
+        opener = FakeOpener(FakeResponse(
+            b"example.com\n", headers={"Content-Length": "999999999"}))
+        with self.assertRaises(bb.SourceError) as ctx:
+            bb.read_source("https://lists.example.com/list.txt",
+                           max_bytes=1000, opener=opener)
+        self.assertIn("Content-Length", str(ctx.exception))
+
+    def test_local_file_over_per_source_cap_refused(self):
+        src = self.write_source("big.txt", "a.example.com\n" * 100)
+        code, _, err = self.run_tool(
+            ["-o", self.out, "--max-source-bytes", "100", src])
+        self.assertNotEqual(code, 0)
+        self.assertIn("cap", err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_total_cap_across_sources_refused(self):
+        one = self.write_source("one.txt", "a.example.com\n" * 10)   # 140 B
+        two = self.write_source("two.txt", "b.example.com\n" * 10)   # 140 B
+        code, _, err = self.run_tool(
+            ["-o", self.out, "--max-source-bytes", "1000",
+             "--max-total-bytes", "200", one, two])
+        self.assertNotEqual(code, 0)
+        self.assertIn("--max-total-bytes", err)
+        self.assertFalse(os.path.exists(self.out))
+        # Same sources under a sufficient total cap build fine.
+        code, _, err = self.run_tool(
+            ["-o", self.out, "--max-total-bytes", "1000", one, two])
+        self.assertEqual(code, 0, err)
+
+    def test_bad_cap_and_timeout_args_refused(self):
+        src = self.write_source("list.txt", "example.com\n")
+        for extra in (["--max-source-bytes", "0"],
+                      ["--max-total-bytes", "-1"],
+                      ["--timeout", "0"],
+                      ["--timeout", "99999"]):
+            code, _, _ = self.run_tool(["-o", self.out, *extra, src])
+            self.assertNotEqual(code, 0, extra)
+            self.assertFalse(os.path.exists(self.out))
+
+
 if __name__ == "__main__":
     unittest.main()

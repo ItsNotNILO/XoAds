@@ -45,6 +45,10 @@ class Blocklist {
   char activePath_[16] = "/block_a.bin";
   static constexpr size_t kBloomBytes = 32 * 1024;
   uint8_t* bloom_ = nullptr;  // heap: classic DRAM segment is tight
+  // Bucket index by top hash byte: first entry index per bucket, so a
+  // Bloom false-positive searches ~count/256 entries (~8 flash reads)
+  // instead of the whole file (~17).
+  uint32_t bucketStart_[257] = {};
   char storageError_[96] = "";
 };
 

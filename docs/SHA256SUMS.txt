@@ -1,0 +1,5 @@
+# Xô Ads v1.1.1 factory images — verify with:
+#   sha256sum -c SHA256SUMS.txt        (Linux/macOS, in docs/)
+#   certutil -hashfile <file> SHA256   (Windows, compare by eye)
+c6a7edcfc2be097569fba7374846729913a064d313343f14aaa4bcce07a60104  firmware/XoAds-v1.1.1-ESP32-factory.bin
+6adae6f0cf780eb6fa3b463ab0495c8ae13799fcc218874c4fe5cc9f74831fab  firmware/XoAds-v1.1.1-ESP32-C3-factory.bin

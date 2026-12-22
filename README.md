@@ -14,17 +14,13 @@ Written from scratch.
 
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
-> real-board test is still pending. Treat **v1.1.0** as a pre-release
-> until that test happens. This branch is the **v1.1.1** bug-fix
-> candidate (audit fixes, not released yet); the release kit below is
-> still v1.1.0.
+> real-board test is still pending. Treat **v1.1.1** as a pre-release
+> until that test happens.
 >
-> **The website installer still flashes v1.1.0** until v1.1.1 is
-> published — reflashing a board that is already on 1.1.0 does **not**
-> upgrade it. When 1.1.1 is published, upgrading from 1.1.0 will
-> require reflashing via the installer/USB (partition change, see
-> below), and that reflash **erases the Wi-Fi settings, the admin
-> password and the blocklist**: you will set the board up again and
+> **Upgrading from v1.1.0 to v1.1.1** requires reflashing via the
+> installer/USB (partition change; OTA cannot move partitions), and
+> that reflash **erases the Wi-Fi settings, the admin password and
+> the blocklist**: export a backup first, set the board up again and
 > re-upload the blocklist afterwards.
 >
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
@@ -57,7 +53,7 @@ Written from scratch.
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
 - **Cache** of 32 full responses with TTL aging and negative caching;
-  20 concurrent queries in flight (max 4 per client, identical queries
+  32 concurrent queries in flight (max 8 per client, identical queries
   coalesced), secondary-upstream retry after 900 ms
   and SERVFAIL at 2.8 s, so clients never hang.
 - **Category switches** (all off by default): 🔞 adult, 🎰 gambling
@@ -75,7 +71,7 @@ Written from scratch.
 - **Security**: admin login, CSRF protection, per-client
   rate limiting, upstream anti-spoofing guard, `SameSite=Strict` cookie,
   **validated TLS** for DoH/update checks/blocklist downloads (pinned
-  root CAs for Quad9, Cloudflare, Google, Let's Encrypt and Sectigo —
+  root CAs: DigiCert G3/G2, ISRG X1, GTS R1, GlobalSign R3 and Sectigo R46 —
   an unknown CA fails closed; there is no insecure-TLS fallback) and
   **DNS-rebinding protection** (public answers pointing at private IPs
   are blocked, including SVCB/HTTPS hints; only exact-name local
@@ -86,7 +82,16 @@ Written from scratch.
   OTA and reset stay locked until the admin password exists, and the
   setup AP closes after 30 min). The panel is plain **HTTP on your
   LAN** — passwords travel in clear text locally, so never
-  port-forward it to the internet.
+  port-forward it to the internet. The Wi-Fi password is stored in
+  NVS without flash encryption (anyone with physical/flash access can
+  read it), and the setup/recovery AP password is public: while that
+  AP is open (30 min windows; recovery reopens in a 10-min cycle while
+  Wi-Fi is down), a neighbor in radio range who captures the WPA2
+  handshake can read the setup traffic — configure promptly and close
+  to the board. DNS/panel only serve your own subnet (plus the setup
+  AP subnet), not all of RFC1918. Local records only accept internal
+  names (`.lan`, `.local`, single-label, ...): a public name pointing
+  at a LAN address is refused, including via backup import.
 - **DNS-over-HTTPS (optional; v1.1.1 behavior)**: if DoH fails,
   queries fall back to plain UDP so the house stays online — but that
   fallback is **not encrypted**, so queries can leak in clear text.
@@ -143,20 +148,18 @@ You need a USB **data** cable for the first flash.
 
 ## Install without compiling (release kit)
 
-The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.0)
+The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.1)
 ships a complete **factory** image (bootloader +
 partitions + firmware in one file) and a ready `blocklist.bin` with
 69,234 domains (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
-- Classic ESP32 (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.1-ESP32-C3-factory.bin`
+- Classic ESP32 (DevKit): `XoAds-v1.1.1-ESP32-factory.bin`
 
-⚠️ **This kit and the website installer are still v1.1.0.** If your
-board is already on 1.1.0, reflashing it now does **not** give you
-1.1.1. Once 1.1.1 is published, the 1.1.0 → 1.1.1 upgrade will
-require that reflash (partition change) and will erase the Wi-Fi
-settings, the admin password and the blocklist — set the board up
-again and re-upload the blocklist afterwards.
+⚠️ **Upgrading from v1.1.0:** the partition table changed, so this
+upgrade requires reflashing (installer/USB) and erases the Wi-Fi
+settings, the admin password and the blocklist — export a backup
+first, set the board up again and re-upload the blocklist.
 
 Flash from the browser, nothing to install: open the
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
@@ -166,7 +169,7 @@ BOOT, click **Connect** and pick the board's port. Then **Choose a file…**
 with your board's factory image, confirm **Offset 0x0**, and click
 **Program**. When it finishes, tap RST/EN.
 
-The `firmware-*-v1.1.0.bin` files (without "factory") are the app only:
+The `firmware-*-v1.1.1.bin` files (without "factory") are the app only:
 they are for OTA updates from the panel, **not** for the first flash.
 
 After the first setup (below), open the panel at `http://xoads.local`,
@@ -349,8 +352,9 @@ pio device monitor                 # serial log (115200)
 
 After the first flash, updates go through the web panel (OTA):
 `pio run -e esp32dev` produces `.pio/build/esp32dev/firmware.bin`;
-rename it with the version (`firmware-esp32-v1.1.1.bin` — OTA refuses
-downgrades and unnamed files) and upload it under **System → Update
+upload it as-is (the version is read from inside the image — OTA
+refuses downgrades, factory images and unreadable files; the file
+name does not matter) and upload it under **System → Update
 firmware**. The build fails if the image exceeds the OTA slot.
 PlatformIO platform is pinned (`espressif32@9.0.0`) for reproducible
 builds; both boards build by default.

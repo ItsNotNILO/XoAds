@@ -72,6 +72,7 @@ bool Blocklist::openActive() {
   file_ = LittleFS.open(activePath_, "r");
   if (!file_) return false;
   count_ = count;
+  for (int i = 0; i < 257; i++) bucketStart_[i] = count;
   uint8_t buf[512];
   file_.seek(kHeader);
   for (uint32_t i = 0; i < count;) {
@@ -84,9 +85,19 @@ bool Blocklist::openActive() {
       if (bloom_) memset(bloom_, 0, kBloomBytes);
       return false;
     }
-    for (int j = 0; j < want; j += 8) bloomAdd(rd64le(buf + j));
+    for (int j = 0; j < want; j += 8) {
+      uint64_t v = rd64le(buf + j);
+      bloomAdd(v);
+      uint32_t b = (uint32_t)(v >> 56);
+      uint32_t idx = i + j / 8;
+      if (idx < bucketStart_[b]) bucketStart_[b] = idx;
+    }
     i += want / 8;
   }
+  // Fill empty buckets with the next bucket's start (monotonic).
+  for (int b = 255; b >= 0; b--)
+    if (bucketStart_[b] > bucketStart_[b + 1]) bucketStart_[b] = bucketStart_[b + 1];
+  bucketStart_[256] = count;
   return true;
 }
 
@@ -168,7 +179,8 @@ bool Blocklist::activateFile(const char* path) {
 
 bool Blocklist::containsHash(uint64_t h) {
   if (!count_ || !file_ || !bloomMaybe(h)) return false;
-  uint32_t lo = 0, hi = count_;
+  uint32_t b = (uint32_t)(h >> 56);
+  uint32_t lo = bucketStart_[b], hi = bucketStart_[b + 1];
   uint8_t buf[8];
   while (lo < hi) {
     uint32_t mid = lo + (hi - lo) / 2;

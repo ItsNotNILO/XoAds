@@ -29,10 +29,20 @@ inline uint64_t fnv1a64(const char* s, size_t len) {
 inline uint64_t fnv1a64(const char* s) { return fnv1a64(s, strlen(s)); }
 
 inline uint32_t crc32(const uint8_t* data, size_t len, uint32_t crc = 0xFFFFFFFFu) {
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (~(crc & 1) + 1));
+  // Table-driven (built once): the bitwise loop cost ~0.2-0.4 s over a
+  // full blocklist validation at boot/update.
+  static uint32_t table[256];
+  static bool ready = false;
+  if (!ready) {
+    for (uint32_t i = 0; i < 256; i++) {
+      uint32_t c = i;
+      for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (~(c & 1) + 1));
+      table[i] = c;
+    }
+    ready = true;
   }
+  for (size_t i = 0; i < len; i++)
+    crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
   return crc;
 }
 inline uint32_t crc32Finish(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }

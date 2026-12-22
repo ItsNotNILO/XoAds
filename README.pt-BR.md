@@ -13,17 +13,13 @@ Escrito do zero.
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
 > o primeiro teste em hardware real ainda está pendente. Trate a
-> **v1.1.0** como pré-release até esse teste acontecer. Esta branch é a
-> candidata **v1.1.1** de correção de bugs (auditoria, ainda não
-> lançada); o kit da release abaixo continua sendo o da v1.1.0.
+> **v1.1.1** como pré-release até esse teste acontecer.
 >
-> **O instalador do site ainda grava a v1.1.0** até a v1.1.1 ser
-> publicada — regravar uma placa que já está na 1.1.0 **não**
-> atualiza ela. Quando a 1.1.1 sair, atualizar da 1.1.0 vai exigir
-> regravar pelo instalador/USB (mudança de partição, veja abaixo), e
-> essa regravação **apaga o Wi-Fi, a senha de administrador e a
-> blocklist**: você configura a plaquinha de novo e reenvia a
-> blocklist depois.
+> **Atualizando da v1.1.0 pra v1.1.1:** a tabela de partições mudou,
+> então a atualização exige regravar pelo instalador/USB (OTA não move
+> partição), e essa regravação **apaga o Wi-Fi, a senha de
+> administrador e a blocklist**: exporte um backup antes, configure a
+> plaquinha de novo e reenvie a blocklist depois.
 >
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
@@ -56,7 +52,7 @@ Escrito do zero.
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
 - **Cache** de 32 respostas completas com envelhecimento de TTL e cache
-  negativo; 20 consultas simultâneas em voo (máx. 4 por cliente,
+  negativo; 32 consultas simultâneas em voo (máx. 8 por cliente,
   consultas idênticas agrupadas), retry no upstream secundário
   em 900 ms e SERVFAIL em 2,8 s — o cliente nunca fica pendurado.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
@@ -74,8 +70,8 @@ Escrito do zero.
 - **Segurança**: login de administrador, proteção CSRF,
   rate-limit por cliente, guarda anti-spoofing de upstream, cookie
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
-  download da blocklist (CAs raiz fixadas de Quad9, Cloudflare, Google,
-  Let's Encrypt e Sectigo — CA desconhecida é recusada, sem fallback
+  download da blocklist (CAs raiz fixadas: DigiCert G3/G2, ISRG X1, GTS R1,
+  GlobalSign R3 e Sectigo R46 — CA desconhecida é recusada, sem fallback
   de TLS inseguro) e **proteção contra DNS rebinding** (resposta pública
   apontando pra IP privado é bloqueada, inclusive hints SVCB/HTTPS;
   só registro local exato e item exato da lista de permitir são
@@ -87,6 +83,16 @@ Escrito do zero.
   travados até a senha existir, e o AP de setup fecha em 30 min). O
   painel é **HTTP puro na sua rede local** — as senhas trafegam em
   claro localmente, então nunca faça port-forward dele pra internet.
+  A senha do Wi-Fi fica na NVS sem criptografia de flash (quem tiver
+  acesso físico/à flash lê), e a senha do AP de setup/recovery é
+  pública: enquanto esse AP estiver aberto (janelas de 30 min; o
+  recovery reabre em ciclo de 10 min com o Wi-Fi fora), um vizinho no
+  alcance que capture o handshake WPA2 pode ler o tráfego de
+  configuração — configure logo e perto da placa. DNS/painel só
+  atendem a sua sub-rede (mais a sub-rede do AP de setup), não todo o
+  RFC1918. Registros locais só aceitam nomes internos (`.lan`,
+  `.local`, nome único...): nome público apontando pra IP da LAN é
+  recusado, inclusive via importação de backup.
 - **DNS-over-HTTPS (opcional; comportamento da v1.1.1)**: se o DoH
   falhar, as consultas caem pra UDP comum pra casa continuar online
   — mas esse fallback **não é criptografado**, então as consultas
@@ -144,20 +150,18 @@ Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 
 ## Instalar sem compilar (kit da release)
 
-O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.0)
+O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.1)
 traz a imagem **factory** completa (bootloader +
 partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 69.234 domínios (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
-- ESP32 clássica (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.1-ESP32-C3-factory.bin`
+- ESP32 clássica (DevKit): `XoAds-v1.1.1-ESP32-factory.bin`
 
-⚠️ **Este kit e o instalador do site ainda são a v1.1.0.** Se a sua
-placa já está na 1.1.0, regravar agora **não** te dá a 1.1.1. Quando
-a 1.1.1 for publicada, a atualização 1.1.0 → 1.1.1 vai exigir essa
-regravação (mudança de partição) e vai apagar o Wi-Fi, a senha de
-administrador e a blocklist — configure a plaquinha de novo e
-reenvie a blocklist depois.
+⚠️ **Atualizando da v1.1.0:** a tabela de partições mudou, então a
+atualização exige regravar (instalador/USB) e apaga o Wi-Fi, a senha
+de administrador e a blocklist — exporte um backup antes, configure
+a plaquinha de novo e reenvie a blocklist.
 
 Gravação pelo navegador, sem instalar nada: abra o
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
@@ -167,7 +171,7 @@ o BOOT, clique em **Connect** e escolha a porta da placa. Depois
 **Choose a file…** no arquivo factory da sua placa, confira
 **Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
 
-Os arquivos `firmware-*-v1.1.0.bin` (sem "factory") são só o aplicativo:
+Os arquivos `firmware-*-v1.1.1.bin` (sem "factory") são só o aplicativo:
 servem para OTA pelo painel, **não** para a primeira gravação.
 
 Depois da primeira configuração (abaixo), entre no painel
@@ -355,7 +359,7 @@ pio device monitor                 # log serial (115200)
 
 Depois da primeira gravação, atualizações são pelo painel web (OTA):
 `pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`;
-renomeie com a versão (`firmware-esp32-v1.1.1.bin` — o OTA recusa
+envie como está (a versão é lida de dentro da imagem — o OTA recusa
 downgrade e arquivo sem versão) e envie em **Sistema → Atualizar
 firmware**. O build falha se a imagem passar do slot OTA. A
 plataforma do PlatformIO é fixada (`espressif32@9.0.0`) pra build

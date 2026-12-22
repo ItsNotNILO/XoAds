@@ -57,6 +57,15 @@ clear message, never repaired into a different domain.
 The firmware accepts at most 72000 domains (BLOCKLIST_MAX_DOMAINS); a
 bigger flash chip does not raise that limit. Any source that fails to
 download/read aborts the build without writing output.
+
+Source fetching is deliberately strict: remote sources must be
+https:// (plain http:// and every other scheme are refused, and a
+redirect that downgrades https -> http is refused too), each source
+is capped (--max-source-bytes, default 32 MiB) and so is the total
+across sources (--max-total-bytes, default 64 MiB), and downloads
+time out (--timeout, default 60 s). Local files are subject to the
+same size caps. A list that trips any of these aborts the build;
+raise the cap explicitly if you really mean to use a bigger list.
 """
 import argparse
 import ipaddress
@@ -66,6 +75,7 @@ import struct
 import sys
 import tempfile
 import unicodedata
+import urllib.parse
 import urllib.request
 import zlib
 from collections import namedtuple
@@ -74,6 +84,13 @@ FNV_OFFSET = 14695981039346656037
 FNV_PRIME = 1099511628211
 MASK64 = (1 << 64) - 1
 MAX_DOMAINS_LIMIT = 72000  # firmware BLOCKLIST_MAX_DOMAINS (src/config.h)
+# Fetch guards (see module docstring): a real list is ~1-2 MB (OISD
+# small); these caps leave generous headroom while refusing a runaway
+# or hostile source instead of buffering it whole.
+MAX_SOURCE_BYTES = 32 * 1024 * 1024   # per source (file or download)
+MAX_TOTAL_BYTES = 64 * 1024 * 1024    # across all sources
+DOWNLOAD_TIMEOUT = 60                 # seconds, per download
+MAX_REDIRECTS = 5
 LABEL_RE = re.compile(r"^[a-z0-9_-]+$")
 
 # Options that do not restrict *which* DNS queries a ||domain^ rule blocks.
@@ -379,14 +396,108 @@ def parse_line(line: str) -> LineResult:
     return LineResult(blocks, allows, skips, badfilters)
 
 
-def read_source(src: str) -> bytes:
-    """Fetch one source as bytes. Any failure raises (fatal in main)."""
-    if src.startswith(("http://", "https://")):
-        req = urllib.request.Request(src, headers={"User-Agent": "xoads-builder"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return resp.read()
+class SourceError(Exception):
+    """A source refused by policy (scheme, redirect, size, timeout)."""
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse any redirect that is not https:// (no downgrade).
+
+    urllib happily follows https -> http, which would let a
+    compromised/MITM'd first hop serve the list in clear text. The
+    redirect count is capped tighter than urllib's default too.
+    """
+    max_redirections = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        scheme = urllib.parse.urlsplit(newurl).scheme.lower()
+        if scheme != "https":
+            raise SourceError(
+                f"refusing redirect from {req.full_url} to {newurl}: "
+                f"only https:// redirects are allowed "
+                f"(no downgrade to {scheme or 'a relative URL'}://)")
+        return super().redirect_request(req, fp, code, msg, headers,
+                                        newurl)
+
+
+def _https_opener():
+    return urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+
+
+_SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
+
+
+def _read_capped(stream, src, max_bytes, what="source"):
+    """Read a stream fully, refusing more than max_bytes.
+
+    Streams in chunks so an oversized/hostile body is rejected as
+    soon as it crosses the cap, not after buffering it whole.
+    """
+    chunks, total = [], 0
+    while True:
+        chunk = stream.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise SourceError(
+                f"{what} {src} exceeds the {max_bytes}-byte cap "
+                f"(already read {total} bytes); refusing it. Raise "
+                f"--max-source-bytes/--max-total-bytes only if you "
+                f"really mean to use a list this big.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def read_source(src: str, max_bytes=MAX_SOURCE_BYTES,
+                timeout=DOWNLOAD_TIMEOUT, opener=None) -> bytes:
+    """Fetch one source as bytes. Any failure raises (fatal in main).
+
+    Remote sources must be https:// — http:// and every other scheme
+    are refused before any network access, redirects must stay on
+    https://, and the body is capped at max_bytes (streamed, with a
+    Content-Length pre-check). Local files obey the same cap.
+    `opener` is injectable for tests.
+    """
+    if max_bytes <= 0:
+        raise SourceError(f"max_bytes must be positive, got {max_bytes}")
+    match = _SCHEME_RE.match(src)
+    if match:
+        scheme = match.group(1).lower()
+        if scheme != "https":
+            raise SourceError(
+                f"refusing source {src}: only https:// URLs are "
+                f"allowed, not {scheme}:// (a list fetched in clear "
+                f"text can be swapped by anyone on the path; download "
+                f"it yourself and pass the local file if you trust "
+                f"that copy)")
+        req = urllib.request.Request(
+            src, headers={"User-Agent": "xoads-builder"})
+        open_fn = opener.open if opener is not None else _https_opener().open
+        with open_fn(req, timeout=timeout) as resp:
+            # Belt and braces: the final URL after redirects must
+            # still be https (the redirect handler already enforces
+            # this; a custom opener might not).
+            final_url = resp.geturl() if hasattr(resp, "geturl") else src
+            if urllib.parse.urlsplit(final_url).scheme.lower() != "https":
+                raise SourceError(
+                    f"refusing source {src}: it ended up at "
+                    f"{final_url}, which is not https://")
+            declared = None
+            headers = getattr(resp, "headers", None)
+            if headers is not None:
+                try:
+                    declared = int(headers.get("Content-Length"))
+                except (TypeError, ValueError):
+                    declared = None
+            if declared is not None and declared > max_bytes:
+                raise SourceError(
+                    f"source {src} declares Content-Length {declared}, "
+                    f"over the {max_bytes}-byte cap; refusing it "
+                    f"without downloading the body")
+            return _read_capped(resp, src, max_bytes)
     with open(src, "rb") as fh:
-        return fh.read()
+        return _read_capped(fh, src, max_bytes, what="file")
 
 
 def decode_lines(data: bytes):
@@ -569,7 +680,29 @@ def main(argv=None) -> int:
                          "internal seed entries and $important rules; "
                          "repeatable. Wildcards are refused: the suffix "
                          "format cannot express subdomains-only")
+    ap.add_argument("--max-source-bytes", type=int,
+                    default=MAX_SOURCE_BYTES, metavar="N",
+                    help=f"refuse any single source (URL or file) "
+                         f"bigger than N bytes (default "
+                         f"{MAX_SOURCE_BYTES})")
+    ap.add_argument("--max-total-bytes", type=int,
+                    default=MAX_TOTAL_BYTES, metavar="N",
+                    help=f"refuse sources totalling more than N bytes "
+                         f"(default {MAX_TOTAL_BYTES})")
+    ap.add_argument("--timeout", type=float, default=DOWNLOAD_TIMEOUT,
+                    metavar="SECONDS",
+                    help=f"per-download timeout for https sources "
+                         f"(default {DOWNLOAD_TIMEOUT})")
     args = ap.parse_args(argv)
+
+    if args.max_source_bytes <= 0 or args.max_total_bytes <= 0:
+        print("error: --max-source-bytes and --max-total-bytes must "
+              "be positive", file=sys.stderr)
+        return 2
+    if not 0 < args.timeout <= 600:
+        print(f"error: --timeout must be in (0, 600] seconds, got "
+              f"{args.timeout}", file=sys.stderr)
+        return 2
 
     if not 1 <= args.max <= MAX_DOMAINS_LIMIT:
         print(f"error: --max must be between 1 and {MAX_DOMAINS_LIMIT} "
@@ -600,13 +733,32 @@ def main(argv=None) -> int:
     allow_rules = set()     # set[Rule] @@ exceptions from the sources
     badfilters = set()      # set[Badfilter]
     skip_counts = {}
+    total_bytes = 0
     for src in args.sources:
+        # The per-source cap shrinks to whatever total budget is left,
+        # so the total cap is enforced while streaming, not after.
+        budget = min(args.max_source_bytes,
+                     args.max_total_bytes - total_bytes)
+        if budget <= 0:
+            print(f"error: sources already total {total_bytes} bytes, "
+                  f"at/over the --max-total-bytes cap "
+                  f"({args.max_total_bytes}); refusing {src} and "
+                  f"aborting, no output written.", file=sys.stderr)
+            return 1
         try:
-            data = read_source(src)
+            data = read_source(src, max_bytes=budget,
+                               timeout=args.timeout)
         except Exception as exc:  # noqa: BLE001 - any failure is fatal
-            print(f"error: failed to read source {src}: {exc}\n"
+            note = ""
+            if budget < args.max_source_bytes:
+                note = (f" (the binding cap was the remaining "
+                        f"--max-total-bytes budget: {budget} of "
+                        f"{args.max_total_bytes} bytes left after "
+                        f"{total_bytes} bytes of earlier sources)")
+            print(f"error: failed to read source {src}: {exc}{note}\n"
                   f"Aborting; no output written.", file=sys.stderr)
             return 1
+        total_bytes += len(data)
         lines, bad_encoding = decode_lines(data)
         if bad_encoding:
             skip_counts["bad-encoding"] = skip_counts.get("bad-encoding", 0) + bad_encoding

@@ -148,10 +148,13 @@ int main() {
   assert(xoads::safeSearchTarget("google.com.evil.com") == nullptr);
   assert(xoads::safeSearchTarget("www.bing.com") != nullptr);
   assert(xoads::safeSearchTarget("maps.bing.com") == nullptr);
+  assert(xoads::safeSearchTarget("images.google.com") != nullptr);
+  assert(xoads::safeSearchTarget("duckduckgo.com") != nullptr);
+  assert(xoads::safeSearchTarget("search.brave.com") != nullptr);
   assert(xoads::safeSearchTarget("strict.bing.com") == nullptr);
   assert(xoads::safeSearchTarget("www.youtube.com") != nullptr);
   assert(xoads::safeSearchTarget("m.youtube.com") != nullptr);
-  assert(xoads::safeSearchTarget("music.youtube.com") == nullptr);
+  assert(xoads::safeSearchTarget("music.youtube.com") != nullptr);
   assert(xoads::safeSearchTarget("restrict.youtube.com") == nullptr);
   assert(xoads::safeSearchTarget("example.com") == nullptr);
 
@@ -439,6 +442,40 @@ int main() {
     assert(strcmp(nm, "www.example.com") == 0);
   }
 
-  printf("all host tests passed\n");
+  
+  // --- OTA marker scan: binary-safe (NULs before marker) ---
+  {
+    uint8_t img[256] = {0};
+    const char* marker = "XOADS_FW_VERSION=1.1.1;";
+    memcpy(img + 100, marker, strlen(marker));
+    char ver[16] = {0};
+    assert(xoads::scanFwVersionMarker(img, sizeof(img), ver, sizeof(ver)));
+    assert(strcmp(ver, "1.1.1") == 0);
+    uint8_t img2[64] = {0};
+    assert(!xoads::scanFwVersionMarker(img2, sizeof(img2), ver, sizeof(ver)));
+    const char* bad = "XOADS_FW_VERSION=x.y;";
+    memcpy(img2 + 10, bad, strlen(bad));
+    assert(!xoads::scanFwVersionMarker(img2, sizeof(img2), ver, sizeof(ver)));
+  }
+  // --- backup round-trip shape: 19 keys parse within capacity 24 ---
+  {
+    static xoads::JsonField f[24];
+    const char* backup =
+      "{\"app\":\"xoads\",\"version\":\"1.1.1\",\"up1\":\"9.9.9.9\","
+      "\"up2\":\"1.1.1.1\",\"doh\":false,\"dohstrict\":false,"
+      "\"dohurl\":\"https://dns.quad9.net/dns-query\",\"bmode\":0,"
+      "\"safes\":false,\"rebind\":true,\"qlog\":false,\"cats\":0,"
+      "\"allow\":\"\",\"block\":\"\",\"local\":\"\",\"blurl\":\"\","
+      "\"staticIp\":\"\",\"gateway\":\"\",\"netmask\":\"255.255.255.0\"}";
+    assert(xoads::parseFlatJson(backup, f, 24) == 19);
+  }
+  // --- bailiwick ---
+  {
+    uint8_t buf[512];
+    size_t bl = buildAnswer(pub4, buf);  // example.com A public
+    assert(xoads::answerInBailiwick(buf, bl, "example.com"));
+    assert(!xoads::answerInBailiwick(buf, bl, "other.com"));
+  }
+printf("all host tests passed\n");
   return 0;
 }

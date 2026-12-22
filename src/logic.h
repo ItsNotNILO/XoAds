@@ -523,13 +523,31 @@ inline const char* safeSearchTarget(const char* qname) {
       strcmp(qname, "strict.bing.com") == 0)
     return nullptr;  // never rewrite the target onto itself
   if (isGoogleSearchHost(qname)) return "forcesafesearch.google.com";
-  if (strcmp(qname, "bing.com") == 0 || strcmp(qname, "www.bing.com") == 0)
+  // Google search-adjacent hosts that also serve adult-capable search.
+  static const char* kGoogleExtra[] = {
+      "images.google.com", "scholar.google.com", "news.google.com",
+      "video.google.com", "www.googlevideo.com"};
+  for (const char* h : kGoogleExtra)
+    if (strcmp(qname, h) == 0) return "forcesafesearch.google.com";
+  if (strcmp(qname, "bing.com") == 0 || strcmp(qname, "www.bing.com") == 0 ||
+      strcmp(qname, "cn.bing.com") == 0)
     return "strict.bing.com";
   if (strcmp(qname, "youtube.com") == 0 || strcmp(qname, "www.youtube.com") == 0 ||
       strcmp(qname, "m.youtube.com") == 0 ||
+      strcmp(qname, "music.youtube.com") == 0 ||
+      strcmp(qname, "tv.youtube.com") == 0 ||
+      strcmp(qname, "gaming.youtube.com") == 0 ||
       strcmp(qname, "youtube-nocookie.com") == 0 ||
       strcmp(qname, "www.youtube-nocookie.com") == 0)
     return "restrict.youtube.com";
+  // DuckDuckGo / Brave / Yandex safe modes live on dedicated hosts;
+  // rewriting the main host to them forces safe results.
+  if (strcmp(qname, "duckduckgo.com") == 0 ||
+      strcmp(qname, "html.duckduckgo.com") == 0 ||
+      strcmp(qname, "lite.duckduckgo.com") == 0)
+    return "safe.duckduckgo.com";
+  if (strcmp(qname, "search.brave.com") == 0) return "safesearch.brave.com";
+  // Yandex has no CNAME safe host; documented residual.
   return nullptr;
 }
 
@@ -549,6 +567,94 @@ inline bool responseMatchesQuery(const uint8_t* pkt, size_t len, uint16_t id,
   if (end < 0 || (size_t)end + 4 > len) return false;
   return strcmp(name, qname) == 0 && get16(pkt + end) == qtype &&
          get16(pkt + end + 2) == qclass;
+}
+
+// Binary-safe scan for the OTA version marker. strstr() stops at the
+// first NUL byte, which in a firmware image practically always precedes
+// the marker — genuine OTA images were refused. Returns true and fills
+// out ("x.y.z") when a complete marker is present in [buf, buf+len).
+inline bool scanFwVersionMarker(const uint8_t* buf, size_t len, char* out,
+                                size_t outSize) {
+  static const char kMark[] = "XOADS_FW_VERSION=";
+  const size_t mlen = sizeof(kMark) - 1;
+  if (!buf || !out || outSize < 6 || len < mlen + 6) return false;
+  for (size_t i = 0; i + mlen < len; i++) {
+    if (buf[i] != 'X' || memcmp(buf + i, kMark, mlen) != 0) continue;
+    size_t v = i + mlen, n = 0;
+    while (v + n < len && buf[v + n] != ';' && n + 1 < outSize) {
+      char c = (char)buf[v + n];
+      if (!((c >= '0' && c <= '9') || c == '.')) break;
+      out[n++] = c;
+    }
+    if (v + n < len && buf[v + n] == ';' && n >= 5) {
+      out[n] = 0;
+      int parsed[3];
+      return parseVersion(out, parsed);
+    }
+    return false;  // marker present but incomplete/invalid in this window
+  }
+  return false;
+}
+// Bailiwick: every RR owner in an upstream answer must be the qname, a
+// subdomain of it, or reachable through its CNAME chain (approximated:
+// owner equals qname or ends with "."+qname, or is a CNAME target seen
+// earlier). Out-of-bailiwick records are a poisoning vector.
+struct BailiwickScan {
+  const char* qname;
+  char chain[4][128];
+  int chainLen;
+  bool bad;
+};
+inline bool bailiwickOwnerOk(const char* owner, BailiwickScan* scan) {
+  size_t ol = strlen(owner), ql = strlen(scan->qname);
+  if (ol == ql && strcmp(owner, scan->qname) == 0) return true;
+  if (ol > ql && owner[ol - ql - 1] == '.' &&
+      strcmp(owner + ol - ql, scan->qname) == 0) return true;
+  for (int i = 0; i < scan->chainLen; i++) {
+    size_t cl = strlen(scan->chain[i]);
+    if (ol == cl && strcmp(owner, scan->chain[i]) == 0) return true;
+    if (ol > cl && owner[ol - cl - 1] == '.' &&
+        strcmp(owner + ol - cl, scan->chain[i]) == 0) return true;
+  }
+  return false;
+}
+inline bool answerInBailiwick(const uint8_t* pkt, size_t len,
+                              const char* qname) {
+  using namespace dnsutil;
+  if (len < 12) return false;
+  size_t pos = 12;
+  uint32_t qd = get16(pkt + 4);
+  for (uint32_t i = 0; i < qd; i++) {
+    int n = skipName(pkt, len, pos);
+    if (n < 0 || (size_t)n + 4 > len) return false;
+    pos = (size_t)n + 4;
+  }
+  BailiwickScan scan{qname, {}, 0, false};
+  uint32_t total = (uint32_t)get16(pkt + 6) + get16(pkt + 8) + get16(pkt + 10);
+  uint32_t answers = get16(pkt + 6);
+  for (uint32_t i = 0; i < total; i++) {
+    char owner[256];
+    int n = parseName(pkt, len, pos, owner, sizeof(owner));
+    if (n < 0 || (size_t)n + 10 > len) return false;
+    pos = (size_t)n;
+    uint16_t type = get16(pkt + pos), rdlen = get16(pkt + pos + 8);
+    if (pos + 10 + rdlen > len) return false;
+    // Authority/additional (NS/SOA/glue/OPT) legitimately point
+    // elsewhere; bailiwick is enforced on the answer section, which is
+    // what clients cache and use.
+    if (i < answers && type != 41 && !bailiwickOwnerOk(owner, &scan))
+      return false;
+    if (type == 5 && scan.chainLen < 4) {  // CNAME extends the chain
+      char target[128];
+      if (parseName(pkt, len, pos + 10, target, sizeof(target)) >= 0) {
+        strncpy(scan.chain[scan.chainLen], target, 127);
+        scan.chain[scan.chainLen][127] = 0;
+        scan.chainLen++;
+      }
+    }
+    pos += 10 + rdlen;
+  }
+  return pos == len;
 }
 
 // --- cache policy ----------------------------------------------------------
