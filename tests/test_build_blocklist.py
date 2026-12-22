@@ -384,7 +384,7 @@ class TestSeedAllow(ToolTestCase):
         self.assertIn(bb.fnv1a64("googlesyndication.com"), hashes)
         self.assertIn("Seed entries removed: doubleclick.net, "
                       "fls.doubleclick.net", out)
-        self.assertIn("always-allow", out)  # firmware seed note
+        self.assertIn("seed fallback no longer applies", out)
 
     def test_allow_seed_subdomain_removes_seed_ancestor(self):
         hashes, _, err = self.build(

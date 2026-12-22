@@ -39,9 +39,9 @@ always merged into the build as plain blocking entries, so an uploaded
 list keeps the built-in coverage and --allow / @@ can remove seed
 entries (and their subdomains) from the result. Seed-only entries are
 capped last: under --max, domains from your sources win the slots. The
-firmware also carries its own copy of the seed for use before the first
-upload; if a device still blocks a domain you --allow'ed, add it to the
-panel's always-allow list too, which wins over the firmware seed.
+firmware carries its own copy of the seed only until the first upload;
+once a blocklist is loaded, the uploaded list (with your --allow
+removals) governs.
 
 Wildcards: "*.example.com" means subdomains only, which this suffix
 format cannot express without also blocking the apex "example.com".
@@ -698,10 +698,8 @@ def main(argv=None) -> int:
                for a in cli_allows))
     if cli_seed_removed:
         print("note: --allow removed the seed entries above from this "
-              "file; the firmware also carries a built-in seed copy, so "
-              "if the device still blocks them, add the same domain(s) "
-              "to the panel's always-allow list, which wins over the "
-              "firmware seed.")
+              "file; once uploaded, this list governs and the firmware "
+              "seed fallback no longer applies.")
 
     source_domains = {rule.domain for rule in source_blocks}
     seed_only = {d for d in kept

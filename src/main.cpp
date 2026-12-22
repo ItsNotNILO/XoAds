@@ -333,7 +333,11 @@ static bool listExactMatch(const String& list, const char* domain) {
 static bool domainBlockedNoAllow(const char* domain) {
   if (listMatch(cfg.blockList, domain)) return true;
   if (xoads::categoryMatch(domain, cfg.cats)) return true;
-  for (const char* s : kSeed) if (suffixMatch(domain, s)) return true;
+  // Seed is the pre-upload fallback only: once a blocklist is loaded
+  // it governs (the builder merges the seed into every .bin, so
+  // --allow/@@ removing a seed entry actually takes effect).
+  if (!gBlocklist.count())
+    for (const char* s : kSeed) if (suffixMatch(domain, s)) return true;
   return gBlocklist.containsDomain(domain);
 }
 static bool isBlocked(const char* domain) {
