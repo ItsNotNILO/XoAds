@@ -14,14 +14,21 @@ Written from scratch.
 
 > ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
 > ESP32 classic and ESP32-C3 and the host tests pass, but the first
-> real-board test is still pending. Treat **v1.1.1** as a pre-release
+> real-board test is still pending. Treat **v1.1.2** as a pre-release
 > until that test happens.
 >
-> **Upgrading from v1.1.0 to v1.1.1** requires reflashing via the
-> installer/USB (partition change; OTA cannot move partitions), and
-> that reflash **erases the Wi-Fi settings, the admin password and
-> the blocklist**: export a backup first, set the board up again and
+> **Upgrading:** v1.1.1 → v1.1.2 is a normal OTA update from the
+> panel. From v1.1.0 or older, reflashing via the installer/USB is
+> required (partition change; OTA cannot move partitions), and that
+> reflash **erases the Wi-Fi settings, the admin password and the
+> blocklist**: export a backup first, set the board up again and
 > re-upload the blocklist afterwards.
+>
+> **v1.1.2** fixes findings from an independent external audit: exact
+> Origin/Referer host validation on the setup form (lookalike domains
+> such as `xoads.local.attacker.example` no longer pass), uploads
+> never forwarding bytes beyond the declared Content-Length, and test
+> build warnings (host tests now run with warnings as errors).
 >
 > 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
 
@@ -40,8 +47,7 @@ Written from scratch.
   the admin password and the blocklist**, so plan to set the board up
   again and re-upload the blocklist afterwards (export a settings
   backup beforehand if you want one — it contains no passwords).
-  Until 1.1.1 is published, the website installer still flashes
-  1.1.0, so reflashing now does not upgrade a 1.1.0 board.
+  From 1.1.1 onwards, updates are normal OTA again.
 - **Blocklist with A/B slots**: the binary list is validated (magic +
   CRC32 + sort order) before activation, so a power cut mid-update never
   corrupts the active list. The new list is written into the inactive
@@ -148,13 +154,13 @@ You need a USB **data** cable for the first flash.
 
 ## Install without compiling (release kit)
 
-The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.1)
+The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2)
 ships a complete **factory** image (bootloader +
 partitions + firmware in one file) and a ready `blocklist.bin` with
 69,234 domains (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.1.1-ESP32-C3-factory.bin`
-- Classic ESP32 (DevKit): `XoAds-v1.1.1-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.2-ESP32-C3-factory.bin`
+- Classic ESP32 (DevKit): `XoAds-v1.1.2-ESP32-factory.bin`
 
 ⚠️ **Upgrading from v1.1.0:** the partition table changed, so this
 upgrade requires reflashing (installer/USB) and erases the Wi-Fi
@@ -169,7 +175,7 @@ BOOT, click **Connect** and pick the board's port. Then **Choose a file…**
 with your board's factory image, confirm **Offset 0x0**, and click
 **Program**. When it finishes, tap RST/EN.
 
-The `firmware-*-v1.1.1.bin` files (without "factory") are the app only:
+The `firmware-*-v1.1.2.bin` files (without "factory") are the app only:
 they are for OTA updates from the panel, **not** for the first flash.
 
 After the first setup (below), open the panel at `http://xoads.local`,
@@ -327,15 +333,14 @@ through it during normal use — see
 [Primary vs. secondary DNS](#primary-vs-secondary-dns). Either way, use
 a decent USB power supply.
 
-**How do I upgrade from 1.1.0 to 1.1.1?**
-Not yet: 1.1.1 is not published, and the website installer still
-flashes 1.1.0, so reflashing now will not upgrade you. Once 1.1.1 is
-published, upgrading requires reflashing via the installer/USB (OTA
-cannot move partitions), and that erases the Wi-Fi settings, the
-admin password and the blocklist — set the board up again and
-re-upload the blocklist afterwards. Export a settings backup first;
-if importing it is refused under the stricter v1.1.1 validation, the
-message names the field to fix.
+**How do I upgrade?**
+From 1.1.1 to 1.1.2: normal OTA from the panel, keeping everything.
+From 1.1.0 or older: reflash via the installer/USB (OTA cannot move
+partitions), which erases the Wi-Fi settings, the admin password and
+the blocklist — export a settings backup first, set the board up
+again and re-upload the blocklist afterwards. If importing the
+backup is refused under the stricter validation, the message names
+the field to fix.
 
 **Do I need a PC running all the time?**
 No. Just the board on a USB power supply, ~0.5 W.
@@ -362,7 +367,7 @@ builds; both boards build by default.
 Host tests (DNS parser/hash/CRC, no board needed):
 
 ```bash
-g++ -std=c++17 -I src tests/host_test.cpp -o /tmp/host_test && /tmp/host_test
+tools/run_host_tests.sh   # -Wall -Wextra -Wpedantic -Werror
 ```
 
 ## Project layout

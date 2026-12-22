@@ -647,8 +647,10 @@ inline bool answerInBailiwick(const uint8_t* pkt, size_t len,
     if (type == 5 && scan.chainLen < 4) {  // CNAME extends the chain
       char target[128];
       if (parseName(pkt, len, pos + 10, target, sizeof(target)) >= 0) {
-        strncpy(scan.chain[scan.chainLen], target, 127);
-        scan.chain[scan.chainLen][127] = 0;
+        size_t tl = strlen(target);
+        if (tl > 127) tl = 127;
+        memcpy(scan.chain[scan.chainLen], target, tl);
+        scan.chain[scan.chainLen][tl] = 0;
         scan.chainLen++;
       }
     }
@@ -894,6 +896,72 @@ inline int parseFlatJson(const char* s, JsonField* fields, int maxFields) {
   }
   ws();
   return *p == 0 ? count : -1;
+}
+
+// --- HTTP proxy framing / Origin validation (v1.1.2 audit A1/A2) ----------
+// Bytes of an already-buffered body chunk that may be forwarded upstream
+// without exceeding the declared Content-Length. Excess bytes (pipelined
+// garbage / smuggled second request in the same TCP segment) are dropped
+// by the caller, never forwarded.
+inline size_t bodyBytesToForward(size_t alreadyGot, size_t want,
+                                 size_t available) {
+  if (alreadyGot >= want) return 0;
+  size_t remaining = want - alreadyGot;
+  return available < remaining ? available : remaining;
+}
+
+inline bool asciiEqNoCase(const char* a, size_t aLen, const char* b) {
+  size_t bLen = strlen(b);
+  if (aLen != bLen) return false;
+  for (size_t i = 0; i < aLen; i++) {
+    char ca = a[i], cb = b[i];
+    if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+    if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+    if (ca != cb) return false;
+  }
+  return true;
+}
+
+// Exact Origin/Referer validation for the plain-form POST /setup (the one
+// write without a custom CSRF header). The value must be an http:// URL
+// whose authority is EXACTLY the setup AP address, xoads.local, or the
+// device's current LAN IP, with no userinfo and no port other than 80.
+// Substring matching here was audit finding A1: a third-party hostname
+// like xoads.local.attacker.example used to pass.
+inline bool originHostAllowed(const char* url, const char* localIp) {
+  if (!url || !*url) return false;
+  const char* p = url;
+  // Scheme: exactly "http://" (case-insensitive). https, scheme-relative
+  // and "null" (sandboxed/file origins) are all refused.
+  if (!asciiEqNoCase(p, 4, "http") || strncmp(p + 4, "://", 3) != 0)
+    return false;
+  p += 7;
+  // Authority runs until the first path/query/fragment delimiter.
+  const char* authEnd = p;
+  while (*authEnd && *authEnd != '/' && *authEnd != '?' && *authEnd != '#') {
+    unsigned char c = (unsigned char)*authEnd;
+    if (c <= 0x20 || c == 0x7f || c == '\\' || c == '@') return false;
+    authEnd++;
+  }
+  if (authEnd == p) return false;  // empty authority
+  // Optional port: only ":80" (the panel's own port) is expected.
+  const char* hostEnd = authEnd;
+  for (const char* q = p; q < authEnd; q++) {
+    if (*q == ':') {
+      if (hostEnd != authEnd) return false;  // second colon: malformed
+      hostEnd = q;
+      if (!asciiEqNoCase(q + 1, (size_t)(authEnd - (q + 1)), "80"))
+        return false;
+    }
+  }
+  if (hostEnd == p) return false;  // empty host (":80")
+  size_t hostLen = (size_t)(hostEnd - p);
+  if (asciiEqNoCase(p, hostLen, "192.168.4.1")) return true;
+  if (asciiEqNoCase(p, hostLen, "xoads.local")) return true;
+  if (localIp && *localIp && strcmp(localIp, "0.0.0.0") != 0 &&
+      asciiEqNoCase(p, hostLen, localIp))
+    return true;
+  return false;
 }
 
 // --- token bucket rate limiting -------------------------------------------

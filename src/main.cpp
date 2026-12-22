@@ -1527,13 +1527,20 @@ static void pollHttpProxy() {
       if (contentLength > 2000000) break;
     }
     if (isPost && path == "/setup") {
-      // Only write without a custom CSRF header (plain form): require
-      // Origin/Referer, when present, to point at this device.
+      // Only write without a custom CSRF header (plain form): when
+      // Origin/Referer is present it must be an http:// URL whose host
+      // is EXACTLY this device (audit A1: substring matching let
+      // xoads.local.attacker.example through). Both absent is still
+      // accepted: some captive-portal mini-browsers strip them, and a
+      // cross-site browser POST always carries Origin in modern
+      // browsers, so rejecting absence would risk breaking first-run
+      // setup for no real CSRF gain. A LAN attacker can forge headers
+      // anyway; this check is about drive-by websites.
       String origin = proxyHeader(proxy.head, "Origin");
       if (!origin.length()) origin = proxyHeader(proxy.head, "Referer");
-      if (origin.length() && origin.indexOf("192.168.4.1") < 0 &&
-          origin.indexOf("xoads.local") < 0 &&
-          origin.indexOf(WiFi.localIP().toString()) < 0) {
+      if (origin.length() &&
+          !xoads::originHostAllowed(origin.c_str(),
+                                    WiFi.localIP().toString().c_str())) {
         proxyReject(403, "Forbidden");
         return;
       }
@@ -1554,10 +1561,15 @@ static void pollHttpProxy() {
         return;
       }
       if (!proxyConnectUpstream()) { proxyClose(); return; }
-      if (proxy.body.length())
-        proxy.upstream.write((const uint8_t*)proxy.body.c_str(),
-                             proxy.body.length());
-      proxy.bodyGot = proxy.body.length();
+      // Audit A2: head+body may arrive in one TCP segment with bytes
+      // beyond Content-Length (pipelined garbage / smuggled request).
+      // Forward at most the declared length; the excess is discarded
+      // with the connection, never written upstream.
+      size_t fwd = xoads::bodyBytesToForward(0, (size_t)contentLength,
+                                             proxy.body.length());
+      if (fwd)
+        proxy.upstream.write((const uint8_t*)proxy.body.c_str(), fwd);
+      proxy.bodyGot = fwd;
       proxy.bodyWant = contentLength;
       proxy.body = "";
       proxy.state = proxy.bodyGot >= proxy.bodyWant ? 4 : 3;
@@ -1566,8 +1578,10 @@ static void pollHttpProxy() {
       return;
     }
     proxy.bodyWant = contentLength;
-    proxy.bodyGot = proxy.body.length();
-    if (proxy.bodyGot > proxy.bodyWant) proxy.body = proxy.body.substring(0, proxy.bodyWant);
+    proxy.bodyGot = xoads::bodyBytesToForward(0, proxy.bodyWant,
+                                              proxy.body.length());
+    if (proxy.body.length() > proxy.bodyGot)
+      proxy.body = proxy.body.substring(0, proxy.bodyGot);
     proxy.state = 2;
     proxy.deadlineMs = now + 10000;
     if (proxy.bodyGot >= proxy.bodyWant) {
