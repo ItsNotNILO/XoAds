@@ -42,6 +42,17 @@ details{background:var(--card);border-radius:12px;padding:14px 18px;margin:10px 
 summary{cursor:pointer;font-weight:700}
 footer{color:var(--mut);text-align:center;padding:34px 0;font-size:14px}
 footer a{color:var(--txt)}
+dialog#noport{border:0;border-radius:18px;padding:0;max-width:min(560px,calc(100vw - 32px));width:100%;max-height:calc(100dvh - 32px);overflow:auto;background:#fff;color:#111827;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.noport-box code{background:#e5e7eb;color:#111827}
+.noport-box :focus-visible{outline:3px solid #111827;outline-offset:2px}
+dialog#noport::backdrop{background:rgba(2,6,23,.72)}
+.noport-box{padding:26px}
+.noport-box h2{margin:0 0 14px;font-size:28px}
+.noport-box a{color:#0369a1}
+.noport-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px;flex-wrap:wrap}
+.noport-actions button{border:0;border-radius:10px;padding:11px 18px;font:inherit;font-weight:700;cursor:pointer}
+.noport-actions .cancel{background:#e5e7eb;color:#111827}
+.noport-actions .retry{background:var(--acc);color:#fff}
 </style>
 <!-- esp-web-tools 10.5.2, vendored locally (complete dist/web bundle,
      Apache-2.0; see vendor/esp-web-tools-10.5.2/README.md). No CDN:
@@ -204,6 +215,16 @@ footer a{color:var(--txt)}
   <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Hoje: pré-release v1.1.2, ainda não testada em placa real · Candidata v1.1.3 em revisão, não publicada · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
 </footer>
 </main>
+<dialog id="noport" aria-labelledby="noport-title" aria-describedby="noport-body">
+  <div class="noport-box">
+    <h2 id="noport-title"></h2>
+    <div id="noport-body"></div>
+    <div class="noport-actions">
+      <button type="button" class="cancel" id="noport-cancel"></button>
+      <button type="button" class="retry" id="noport-retry"></button>
+    </div>
+  </div>
+</dialog>
 <script>
 const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},en:{
 "badge": "⚠️ Pre-release v1.1.2 — not yet tested on real hardware",
@@ -322,7 +343,9 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 }};
 const orig={};
 document.querySelectorAll("[data-i18n-html]").forEach(el=>{orig[el.dataset.i18nHtml]=el.innerHTML;});
+let currentLang="pt";
 function setLang(l){
+  currentLang=l;
   document.documentElement.lang=l==="pt"?"pt-BR":"en";
   document.title=T[l].title;
   document.querySelectorAll("[data-i18n-html]").forEach(el=>{
@@ -335,6 +358,77 @@ function setLang(l){
   document.getElementById("lang-pt").setAttribute("aria-pressed",l==="pt");
   document.getElementById("lang-en").setAttribute("aria-pressed",l==="en");
 }
+document.getElementById("lang-pt").onclick=()=>setLang("pt");
+document.getElementById("lang-en").onclick=()=>setLang("en");
+
+/* esp-web-tools 10.5.2 (vendored, pinned) has no i18n for its
+   "No port selected" dialog: the strings are hard-coded in English and
+   there is no lang attribute/translation hook in this bundle. So this
+   page intercepts that one dialog and shows its own PT/EN version,
+   following the flag selected above. The vendored files, manifest and
+   firmware are untouched. Other installer dialogs remain the library's. */
+const NOPORT={
+pt:{title:"Nenhuma porta selecionada",cancel:"Cancelar",retry:"Tentar de novo",
+ intro:"Se você não selecionou uma porta porque o aparelho não apareceu na lista, tente o seguinte:",
+ android:"Confira se o aparelho está conectado neste celular ou tablet. A maioria dos celulares precisa de um adaptador USB OTG ou de um cabo USB-C para conectar.",
+ computer:"Confira se o aparelho está conectado neste computador (o que está com o navegador aberto nesta página).",
+ light:"A maioria dos aparelhos tem uma luzinha quando está ligada. Se o seu tiver, confira se ela está acesa.",
+ cable:"Confira se o cabo USB serve para dados e não é só de carregamento.",
+ linux:"No Linux, confira se o seu usuário está no grupo <code>dialout</code>, que dá permissão de acesso ao aparelho: <code>sudo usermod -a -G dialout SeuUsuario</code>. Pode ser preciso sair e entrar de novo, ou reiniciar.",
+ androidDrivers:"No Android não precisa instalar driver. Se o aparelho continuar sem aparecer, o chip USB dele pode ainda não ser suportado no Android. Tente de novo num computador.",
+ drivers:"Confira se os drivers certos estão instalados. Estes são os dos chips mais comuns em aparelhos ESP:",blue:" (baixe pelo botão azul da página)"},
+en:{title:"No port selected",cancel:"Cancel",retry:"Try again",
+ intro:"If you didn't select a port because you didn't see your device listed, try the following steps:",
+ android:"Make sure that the device is plugged into this phone or tablet. Most phones need a USB OTG adapter or a USB-C cable to connect to a device.",
+ computer:"Make sure that the device is connected to this computer (the one that runs the browser that shows this website).",
+ light:"Most devices have a tiny light when it is powered on. If yours has one, make sure it is on.",
+ cable:"Make sure that the USB cable you use can be used for data and is not a power-only cable.",
+ linux:"If you are using a Linux flavor, make sure that your user is part of the <code>dialout</code> group so it has permission to access the device. <code>sudo usermod -a -G dialout YourUserName</code> You may need to log out &amp; back in or reboot to activate the new group access.",
+ androidDrivers:"No drivers are needed on Android. If your device still isn't listed, its USB chip may not be supported on Android yet. Try again from a computer instead.",
+ drivers:"Make sure you have the right drivers installed. Below are the drivers for common chips used in ESP devices:",blue:" (download via the blue button on that page)"}};
+const noportDlg=document.getElementById("noport");
+let libRetry=null;
+function renderNoPort(){
+  const t=NOPORT[currentLang],ua=navigator.userAgent;
+  const android=/Android/.test(ua),linux=/Linux/.test(navigator.platform||"")&&!android;
+  document.getElementById("noport-title").textContent=t.title;
+  document.getElementById("noport-cancel").textContent=t.cancel;
+  document.getElementById("noport-retry").textContent=t.retry;
+  let steps="<li>"+(android?t.android:t.computer)+"</li><li>"+t.light+"</li><li>"+t.cable+"</li>";
+  if(linux)steps+="<li>"+t.linux+"</li>";
+  if(android)steps+="<li>"+t.androidDrivers+"</li>";
+  else steps+="<li>"+t.drivers+"<ul>"
+    +'<li>CP2102: <a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers" target="_blank" rel="noopener">Windows &amp; Mac</a></li>'
+    +'<li>CH342, CH343, CH9102: <a href="https://www.wch.cn/downloads/CH343SER_ZIP.html" target="_blank" rel="noopener">Windows</a>, <a href="https://www.wch.cn/downloads/CH34XSER_MAC_ZIP.html" target="_blank" rel="noopener">Mac</a>'+t.blue+"</li>"
+    +'<li>CH340, CH341: <a href="https://www.wch.cn/downloads/CH341SER_ZIP.html" target="_blank" rel="noopener">Windows</a>, <a href="https://www.wch.cn/downloads/CH341SER_MAC_ZIP.html" target="_blank" rel="noopener">Mac</a>'+t.blue+"</li>"
+    +"</ul></li>";
+  document.getElementById("noport-body").innerHTML="<p>"+t.intro+"</p><ol>"+steps+"</ol>";
+}
+function closeLibNoPort(retry){
+  const cb=libRetry;libRetry=null;
+  if(noportDlg.open)noportDlg.close();
+  if(retry&&typeof cb==="function")cb();
+}
+document.getElementById("noport-cancel").onclick=()=>closeLibNoPort(false);
+document.getElementById("noport-retry").onclick=()=>closeLibNoPort(true);
+noportDlg.addEventListener("cancel",e=>{e.preventDefault();closeLibNoPort(false);});
+new MutationObserver(muts=>{
+  for(const m of muts)for(const n of m.addedNodes){
+    if(n.nodeType!==1)continue;
+    const el=n.matches&&n.matches("ewt-no-port-picked-dialog")?n:(n.querySelector?n.querySelector("ewt-no-port-picked-dialog"):null);
+    if(el){
+      /* Remove (don't just hide) the library element before its inner
+         dialog can showModal() into the top layer and make this overlay
+         inert; keep only its retry callback. */
+      libRetry=typeof el.doTryAgain==="function"?el.doTryAgain:null;
+      el.remove();renderNoPort();
+      if(!noportDlg.open)noportDlg.showModal();
+      document.getElementById("noport-retry").focus();
+    }
+  }
+}).observe(document.body,{childList:true,subtree:true});
+const _setLang=setLang;
+setLang=function(l){_setLang(l);if(noportDlg.open)renderNoPort();};
 document.getElementById("lang-pt").onclick=()=>setLang("pt");
 document.getElementById("lang-en").onclick=()=>setLang("en");
 </script>
