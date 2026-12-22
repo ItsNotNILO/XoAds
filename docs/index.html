@@ -18,20 +18,24 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .lang svg{display:block;width:34px;height:24px;border-radius:3px}
 .hero{text-align:center;padding:48px 10px 28px}
 .hero h1{font-size:clamp(34px,7vw,58px);margin:.1em 0}
-.hero p{color:var(--mut);max-width:640px;margin:14px auto;font-size:18px}
+.hero p{color:var(--mut);max-width:680px;margin:14px auto;font-size:18px}
 .badge{display:inline-block;background:#78350f;color:#fde68a;border-radius:999px;padding:4px 14px;font-size:14px;font-weight:600}
 .cta{margin:26px 0 8px}
 esp-web-install-button button,.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:15px 30px;font-size:18px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
 .btn.alt{background:var(--blue);font-size:15px;padding:11px 20px}
-small.note{color:var(--mut);display:block;margin-top:10px}
+small.note{color:var(--mut);display:block;margin:10px auto;max-width:680px}
+.warn a{color:#fde68a;font-weight:700}
 .warn{background:#451a03;border:1px solid #b45309;color:#fde68a;border-radius:12px;padding:14px 18px;max-width:720px;margin:16px auto;text-align:left}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:18px 0}
 .card{background:var(--card);border-radius:14px;padding:18px}
 .card h3{margin-top:0}
-section{margin:38px 0}h2{font-size:28px}
-ul{padding-left:20px}li{margin:6px 0}
+.card.today{border:2px solid var(--ok)}
+.card.candidate{border:2px solid #eab308}
+.card.future{border:2px solid var(--blue)}
+section{margin:38px 0}h2{font-size:28px}h3{font-size:20px}
+ul,ol{padding-left:22px}li{margin:6px 0}
 .ok{color:var(--ok);font-weight:700}.no{color:#f87171;font-weight:700}
-code{background:#020617;padding:2px 7px;border-radius:6px}
+code{background:#020617;padding:2px 7px;border-radius:6px;word-break:break-word}
 code.hash{word-break:break-all;font-size:13px}
 .hashlist a{color:var(--txt)}
 details{background:var(--card);border-radius:12px;padding:14px 18px;margin:10px 0}
@@ -41,7 +45,8 @@ footer a{color:var(--txt)}
 </style>
 <!-- esp-web-tools 10.5.2, vendored locally (complete dist/web bundle,
      Apache-2.0; see vendor/esp-web-tools-10.5.2/README.md). No CDN:
-     the installer code is served from this same site, pinned exact. -->
+     the installer code is served from this same site, pinned exact.
+     Installer/manifest/firmware unchanged: still v1.1.2 pre-release. -->
 <script type="module" src="vendor/esp-web-tools-10.5.2/install-button.js"></script>
 </head>
 <body>
@@ -59,176 +64,269 @@ footer a{color:var(--txt)}
 </header>
 
 <div class="hero">
-  <span class="badge" data-i18n="badge">⚠️ Pré-release v1.1.2 — ainda não testado em placa real</span>
-  <h1 data-i18n="h1">Anúncio na casa inteira? Xô.</h1>
-  <p data-i18n="sub">Uma plaquinha ESP32 vira o DNS da sua rede e bloqueia anúncios e rastreadores em celular, TV, PC e apps — sem instalar nada em cada aparelho.</p>
+  <span class="badge" data-i18n-html="badge">⚠️ Pré-release v1.1.2 — ainda não testada em placa real</span>
+  <h1 data-i18n-html="h1">Anúncio na casa inteira? Xô.</h1>
+  <p data-i18n-html="sub">Uma plaquinha ESP32 vira o DNS da sua rede e tende a bloquear anúncios e rastreadores em celular, TV, PC e apps — quando eles vêm de domínios separados do conteúdo e os aparelhos usam esse DNS. Sem instalar bloqueador em cada aparelho.</p>
   <p id="pun" hidden><em>“Xô” is Portuguese for “shoo!” — as in “shoo, ads!”</em></p>
   <div class="cta">
     <esp-web-install-button manifest="manifest.json">
-      <button slot="activate" data-i18n="install">Instalar pelo navegador</button>
-      <span slot="unsupported" data-i18n="unsupported">Seu navegador não suporta a instalação — use Chrome ou Edge no computador.</span>
-      <span slot="not-allowed" data-i18n="notallowed">A instalação precisa de HTTPS e de permissão para a porta serial.</span>
+      <button slot="activate" data-i18n-html="install">Instalar pelo navegador</button>
+      <span slot="unsupported" data-i18n-html="unsupported">Seu navegador não suporta a instalação — use Chrome ou Edge no computador.</span>
+      <span slot="not-allowed" data-i18n-html="notallowed">A instalação precisa de HTTPS (ou localhost) e de permissão para a porta serial.</span>
     </esp-web-install-button>
   </div>
-  <small class="note" data-i18n="installnote">Pluga a plaquinha no USB, clica e grava pelo Chrome/Edge. Sem baixar programa. Depois, baixe a blocklist.bin da release (botão abaixo) e envie pelo painel.</small>
-  <p class="warn" data-i18n-html="updatenote"><b>⚠️ Atualizando?</b> Da v1.1.1 pra v1.1.2 é OTA normal pelo painel, sem perder nada. Da v1.1.0 (ou anterior) a tabela de partições mudou: exige regravar por aqui/USB (OTA não move partição) e <b>apaga o Wi-Fi, a senha de administrador e a blocklist</b> — exporte um backup antes, configure de novo e reenvie a blocklist depois.</p>
-  <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases" data-i18n="download">Baixar o kit na release</a></p>
+  <noscript><p class="warn"><b>JavaScript desligado / JavaScript is off:</b> o instalador pelo navegador e a troca de idioma precisam de JavaScript — ative-o e recarregue, ou baixe o kit direto na <a href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2">release v1.1.2</a>. O texto abaixo continua legível em português. / The browser installer and the language switch need JavaScript — enable it and reload, or download the kit straight from the <a href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2">v1.1.2 release</a>. The text below stays readable in Portuguese.</p></noscript>
+  <small class="note" data-i18n-html="installnote">Pluga a plaquinha no USB com cabo de dados, clica e grava pelo Chrome/Edge. Depois da primeira configuração, baixe a <code>blocklist.bin</code> da release (botão abaixo) e envie pelo painel — antes disso ela usa só uma lista-semente enxuta.</small>
+  <p class="warn" data-i18n-html="updatenote"><b>⚠️ Atualizando?</b> Da v1.1.1 pra v1.1.2, o caminho previsto é OTA pelo painel, mantendo as configurações. Da v1.1.0 (ou anterior) a tabela de partições mudou: exige regravar por aqui/USB (OTA não move partição) e <b>apaga o Wi-Fi, a senha de administrador e a blocklist</b> — exporte um backup antes, configure de novo e reenvie a blocklist depois.</p>
+  <p><a class="btn alt" href="https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2" data-i18n-html="download">Baixar o kit na release (v1.1.2)</a></p>
 </div>
 
-<section>
-  <h2 data-i18n="how">Como funciona</h2>
+<section id="estados">
+  <h2 data-i18n-html="states_t">Três estados, sem misturar</h2>
+  <p data-i18n-html="states_i">Pra não confundir o que existe com o que está em revisão ou é só plano, esta página rotula tudo em três estados — em português e em inglês, com o mesmo conteúdo:</p>
   <div class="grid">
-    <div class="card"><h3 data-i18n="s1t">1. Grava a plaquinha</h3><p data-i18n="s1">Pelo botão acima, direto do navegador (USB). ESP32-C3 Super Mini ou ESP32 clássica, detectada automaticamente.</p></div>
-    <div class="card"><h3 data-i18n="s2t">2. Conecta no Wi-Fi</h3><p data-i18n-html="s2">A plaquinha cria a rede <code>XoAds-Setup</code> (senha <code>xoads-setup</code>). Entra nela e informa seu Wi-Fi de 2,4 GHz.</p></div>
-    <div class="card"><h3 data-i18n="s3t">3. Aponta o DNS do roteador</h3><p data-i18n-html="s3">No roteador, coloca o IP da plaquinha como DNS. O painel abre em <code>xoads.local</code> e é lá que você envia a lista de bloqueio.</p></div>
+    <div class="card today"><h3 data-i18n-html="st1_t">🟢 Hoje: v1.1.2 (pré-release)</h3> <p data-i18n-html="st1">É a versão que o instalador desta página grava e a da release para baixar. Tudo que esta página descreve como recurso é recurso <b>dela</b>. Ainda <b>não foi testada em placa real</b>: compila para as duas placas e os testes automatizados de host passam, mas o primeiro teste em hardware está pendente. Use por sua conta.</p></div>
+    <div class="card candidate"><h3 data-i18n-html="st2_t">🟡 Candidata: v1.1.3 (em revisão)</h3> <p data-i18n-html="st2">Existe uma candidata v1.1.3 <b>em revisão</b>. Ela <b>não está publicada, não foi testada em placa</b> e <b>não tem download nesta página</b>. Não há data nem promessa de que saia, nem do que trará. Enquanto isso, o instalador e a release continuam na v1.1.2.</p></div>
+    <div class="card future"><h3 data-i18n-html="st3_t">🔵 Plano futuro: modos seguro e capacidade</h3> <p data-i18n-html="st3">Ideia em estudo, <b>sem data e sem promessa</b> de implementação: um <b>modo seguro</b> (prioridade: não deixar a casa sem resolver nomes; risco: disparo falso relaxar a proteção sem necessidade) e um <b>modo capacidade</b> (prioridade: lista maior, estimativa corrigida de <b>~115–124 mil</b> domínios, <b>não medida</b> em placa). Detalhes e desvantagens na seção própria, mais abaixo.</p></div>
   </div>
 </section>
 
-<section>
-  <h2 data-i18n="blocks">O que bloqueia — e o que não bloqueia</h2>
+<section id="o-que-e">
+  <h2 data-i18n-html="what_t">O que é, em linguagem simples</h2> <p data-i18n-html="what1">Quando um aparelho abre um site ou app, ele pergunta ao DNS: “qual é o endereço de tal domínio?”. O Xô Ads responde essas perguntas na sua rede: se o domínio está na lista de bloqueio, no modo padrão ele devolve um endereço vazio (<code>0.0.0.0</code> em IPv4, <code>::</code> em IPv6; dá pra trocar pra <code>NXDOMAIN</code> no painel) e o anúncio/rastreador tende a não carregar; se não está, ele pergunta a um resolvedor público (Quad9/Cloudflare por padrão; DNS-over-HTTPS é opcional) e repassa a resposta.</p> <p data-i18n-html="what2">Ele não “lê” o conteúdo das páginas nem quebra criptografia: ele só decide, pelo nome do domínio, se a pergunta é respondida ou barrada. Por isso ele alcança TV, celular e apps que não aceitam extensão — e, pelo mesmo motivo, não separa anúncio que vem do mesmo domínio do conteúdo (veja abaixo).</p> <p data-i18n-html="what3">A plaquinha fica ligada numa fonte USB qualquer (consumo esperado em torno de 0,5 W, ainda não medido em placa real). Não precisa deixar um PC ligado.</p>
+</section>
+
+<section id="bloqueia">
+  <h2 data-i18n-html="blocks_t">O que bloqueia — e o que não bloqueia</h2>
   <div class="grid">
-    <div class="card"><h3 class="ok" data-i18n="yes">✓ Bloqueia</h3><ul>
-      <li data-i18n="y1">Anúncios em sites, em qualquer aparelho da rede</li>
-      <li data-i18n="y2">Anúncios em apps e jogos de celular</li>
-      <li data-i18n="y3">Anúncios em Smart TV</li>
-      <li data-i18n="y4">Rastreadores, inclusive os escondidos atrás de CNAME</li>
+    <div class="card"><h3 class="ok" data-i18n-html="yes_t">✓ Tende a bloquear</h3><ul>
+      <li data-i18n-html="y1">Anúncios em sites, nos aparelhos que usam o DNS da plaquinha</li><li data-i18n-html="y2">Anúncios em apps e jogos de celular, quando servidos de domínios de anúncio conhecidos</li>
+      <li data-i18n-html="y3">Anúncios em Smart TV, nas mesmas condições</li><li data-i18n-html="y4">Rastreadores, inclusive os escondidos atrás de CNAME de primeira parte (a resposta é inspecionada)</li>
     </ul></div>
-    <div class="card"><h3 class="no" data-i18n="no">✗ Não bloqueia</h3><ul>
-      <li data-i18n="n1">Anúncio dentro do YouTube, Instagram e Facebook — vem do mesmo domínio do conteúdo, nenhum bloqueador DNS separa isso</li>
-      <li data-i18n="n2">Anúncio que o próprio site serve do domínio dele</li>
-      <li data-i18n="n3">Aparelho usando DNS privado (Android) ou DNS IPv6 do roteador — desative os dois pra não fugir do filtro</li>
+    <div class="card"><h3 class="no" data-i18n-html="no_t">✗ Não bloqueia</h3><ul>
+      <li data-i18n-html="n1">Anúncio dentro do YouTube, Instagram e Facebook: ele vem do mesmo domínio do conteúdo, e um bloqueador por DNS não tem como separar um do outro. Pra isso, bloqueador no navegador/app.</li><li data-i18n-html="n2">Anúncio que o próprio site serve do domínio dele, ou de domínio que ainda não está em lista nenhuma.</li>
+      <li data-i18n-html="n3">Aparelho que foge do DNS da plaquinha: “DNS privado” (Android/DoT), DNS criptografado embutido no app, ou DNS IPv6 anunciado pelo roteador. Desative essas rotas se quiser que o filtro valha pra esse aparelho.</li>
     </ul></div>
   </div>
 </section>
 
-<section>
-  <h2 data-i18n="features">Recursos</h2>
-  <div class="grid">
-    <div class="card"><h3 data-i18n="f1n">69.234</h3><p data-i18n="f1">domínios na lista de bloqueio (OISD small), atualizável pelo painel com validação e slots A/B</p></div>
-    <div class="card"><h3>OTA</h3><p data-i18n="f2">Atualização de firmware pela web, com rollback — sem cabo depois da primeira gravação. O OTA não tem assinatura criptográfica: quem tem a senha de administrador instala firmware, então proteja essa senha</p></div>
-    <div class="card"><h3 data-i18n="f3t">Painel web</h3><p data-i18n="f3">Painel bilíngue (PT/EN com bandeiras) em xoads.local: estatísticas, pausar por 5/30 min, liberar domínio em 1 clique, diagnóstico e backup da configuração. O painel é HTTP puro na rede local — nunca faça port-forward dele pra internet</p></div>
-    <div class="card"><h3 data-i18n="f5t">Categorias</h3><p data-i18n="f5">Interruptores opcionais para adulto, apostas, redes sociais, streaming, jogos e malware/phishing — listas curadas dos domínios mais conhecidos (438 entradas, 433 efetivas), não bloqueio total</p></div>
-    <div class="card"><h3>Watchdog</h3><p data-i18n="f4">Se travar, reinicia sozinha; modo de recuperação se o Wi-Fi cair. Cache de DNS pra rede não ficar lenta</p></div>
-  </div>
-  <p data-i18n="board">Placa recomendada: ESP32-C3 Super Mini — referência de ~R$ 24,90 vista na Shopee BR em dez/2026 (preço muda). Qualquer ESP32 clássica com 4 MB de flash também serve; ESP32-S3 não é suportada.</p>
+<section id="placa">
+  <h2 data-i18n-html="board_t">Qual placa comprar</h2> <p data-i18n-html="board1"><b>Recomendada: ESP32-C3 Super Mini</b> (4 MB de flash). Referência de preço vista na Shopee BR em dez/2026: ~R$ 24,90 — preço muda, confira antes de comprar.</p> <p data-i18n-html="board2"><b>Também serve: ESP32 clássica</b> (ex.: DevKit) com 4 MB de flash e Wi-Fi. Na v1.1.2, ESP32-S3 não é suportada; ESP8266, ESP32-H2 (sem Wi-Fi) e módulos de 2 MB não servem pra este firmware.</p> <p data-i18n-html="board3">Você também precisa de um <b>cabo USB de dados</b> pra primeira gravação (cabo só de carga não conversa com o computador) e, depois, de uma fonte USB pra deixar a plaquinha ligada perto do roteador, com bom sinal de Wi-Fi de 2,4 GHz.</p>
 </section>
 
-<section>
-  <h2 data-i18n="hasht">Confira o SHA256 antes de gravar</h2>
-  <p data-i18n-html="hashintro">Estes são os hashes SHA256 das imagens factory <b>v1.1.2</b> que o instalador desta página grava hoje. Baixou o .bin pela release? Confira antes de gravar: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, dentro da pasta docs) ou <code>certutil -hashfile arquivo.bin SHA256</code> (Windows). Se não bater, não grave — baixe de novo.</p>
+<section id="passo-a-passo">
+  <h2 data-i18n-html="steps_t">Passo a passo completo</h2>
+  <h3 data-i18n-html="s1_t">Passo 1 — Gravar a plaquinha pelo navegador</h3>
+  <ol>
+    <li data-i18n-html="s1a">Abra esta página no <b>Chrome ou Edge do computador</b> (a gravação usa Web Serial; não conte com Firefox/Safari, e no Brave ela pode não funcionar). A página precisa estar em HTTPS — a versão publicada está.</li><li data-i18n-html="s1b">Plugue a plaquinha no USB com o cabo de dados e clique em <b>“Instalar pelo navegador”</b> (topo da página). Escolha a porta serial da plaquinha na janela do navegador e confirme a gravação. O instalador detecta se é ESP32-C3 ou clássica e grava a imagem v1.1.2 correspondente.</li>
+    <li data-i18n-html="s1c">Se o navegador pedir pra apagar a placa (erase), aceite numa placa nova ou ao regravar vindo da v1.1.0 ou anterior — sabendo que isso apaga Wi-Fi, senha de administrador e blocklist salvos. Não desplugue no meio da gravação.</li><li data-i18n-html="s1d">Se a porta não aparecer, troque o cabo (tem que ser de dados), tente outra porta USB e, se a sua placa tiver botões BOOT/RST, segure BOOT, aperte RST/EN, solte o BOOT e tente de novo.</li>
+  </ol>
+  <h3 data-i18n-html="s2_t">Passo 2 — Primeira configuração (rede XoAds-Setup)</h3>
+  <ol>
+    <li data-i18n-html="s2a">Ligue a plaquinha numa fonte USB. Sem configuração, ela cria a rede Wi-Fi <code>XoAds-Setup</code>, com a senha <code>xoads-setup</code>. <b>Essa senha é pública</b> (está aqui e no código): configure logo e perto da placa, porque enquanto esse ponto de acesso estiver aberto (janela de 30 min; depois ele fecha e só reabre religando a placa ou com um toque curto no BOOT — veja a recuperação), quem estiver no alcance pode tentar mexer na configuração.</li><li data-i18n-html="s2b">Conecte o celular ou PC nessa rede e abra <code>http://192.168.4.1</code>. Se a página não abrir, desligue os dados móveis do celular (ele pode estar fugindo da rede sem internet) e tente de novo.</li>
+    <li data-i18n-html="s2c">Escolha o <b>seu Wi-Fi de 2,4 GHz</b> (o ESP32 não enxerga rede só de 5 GHz; se o roteador junta as duas no mesmo nome, pode ser preciso separar ou ativar a banda de 2,4 GHz) e digite a senha dele. Na v1.1.2, nome de rede e senhas com acento (ç, ã, é) são aceitos, mas o limite é em <b>bytes</b>, não em letras: nome da rede até 32 bytes e senha do Wi-Fi até 63 bytes — cada acento desses conta 2 bytes.</li><li data-i18n-html="s2d">Crie a <b>senha de administrador</b> do painel (mínimo 8 e máximo 128 <b>bytes</b>; acento conta 2 bytes) e guarde bem: é ela que protege painel, OTA e recuperação. Os campos opcionais de IP fixo/gateway podem ficar vazios — o caminho recomendado é reservar o IP no roteador (passo 3). Salve: a plaquinha reinicia e entra na sua rede.</li>
+  </ol>
+  <h3 data-i18n-html="s3_t">Passo 3 — Reservar o IP e apontar o DNS do roteador</h3>
+  <ol>
+    <li data-i18n-html="s3a">Descubra o IP que a plaquinha pegou (lista de clientes do roteador, ou tente <code>http://xoads.local</code>) e <b>reserve esse IP no roteador</b> (reserva DHCP pelo endereço MAC). Sem reserva, um reboot do roteador pode dar outro IP a ela — e o DNS da casa passa a apontar pro vazio.</li><li data-i18n-html="s3b">Na página do roteador (geralmente <code>192.168.1.1</code> ou <code>192.168.0.1</code>), ache a seção <b>LAN / DHCP</b> e coloque o IP da plaquinha como <b>DNS primário</b> (DNS 1). É ele que faz o bloqueio pros aparelhos que pegam configuração automática.</li>
+    <li data-i18n-html="s3c"><b>DNS secundário: decisão sua, com compromisso.</b> Deixando vazio (ou repetindo o IP da plaquinha), o bloqueio tende a ser máximo — mas se a plaquinha desligar ou travar de vez, a casa fica sem resolver nomes (“sem internet”) até ela voltar. Preenchendo com um resolvedor público (ex.: <code>9.9.9.9</code> Quad9 ou <code>1.1.1.1</code> Cloudflare), a casa continua online se a plaquinha cair — mas alguns aparelhos consultam o secundário mesmo com a plaquinha no ar, e parte dos anúncios pode vazar por ele.</li><li data-i18n-html="s3d">Salve no roteador e renove a conexão dos aparelhos (desligue e ligue o Wi-Fi, ou reinicie) pra pegarem o DNS novo. Se o roteador anuncia <b>DNS IPv6</b> (RDNSS) ou o aparelho usa <b>DNS privado</b>, desative essas rotas — na v1.1.2 não há servidor DNS IPv6, e elas contornam o filtro.</li>
+    <li data-i18n-html="s3e">Se o roteador da operadora travar essa opção, dá pra configurar aparelho por aparelho (Windows/Android/iPhone/TV: DNS manual = IP da plaquinha; no Android, “DNS privado” em Desativado). Teste rápido num PC: <code>nslookup doubleclick.net &lt;IP-da-plaquinha&gt;</code> deve responder <code>0.0.0.0</code> no modo de bloqueio padrão (ou <code>NXDOMAIN</code>, se você trocou) se o domínio estiver na lista carregada; <code>nslookup example.com &lt;IP-da-plaquinha&gt;</code> deve resolver normalmente.</li>
+  </ol>
+  <h3 data-i18n-html="s4_t">Passo 4 — Painel e lista de bloqueio</h3>
+  <ol>
+    <li data-i18n-html="s4a">Abra o painel em <code>http://xoads.local</code> — se o nome não resolver no seu aparelho/rede, use <code>http://&lt;IP-da-plaquinha&gt;</code>. Entre com a senha de administrador criada no passo 2.</li><li data-i18n-html="s4b">Baixe o kit da release v1.1.2 (botão no topo), e no painel, em <b>Configuração → Blocklist pronta</b>, escolha o arquivo <code>blocklist.bin</code> do kit e clique em <b>Enviar blocklist do PC</b>. É a lista OISD small, com 69.234 domínios. Antes desse envio, vale só a lista-semente enxuta que vem no firmware.</li>
+    <li data-i18n-html="s4c">Confira no painel se as consultas dos aparelhos estão chegando e sendo bloqueadas — é assim que você sabe se o DNS novo pegou. Estatísticas e diagnóstico (sinal do Wi-Fi, latência do upstream, autoteste) ficam no mesmo painel, bilíngue PT/EN com bandeiras.</li>
+  </ol>
+</section>
+
+<section id="recursos">
+  <h2 data-i18n-html="feat_t">Recursos da v1.1.2 (o que existe hoje)</h2>
+  <div class="grid">
+    <div class="card"><h3 data-i18n-html="f_cat_t">Categorias (opcionais, desligadas por padrão)</h3> <p data-i18n-html="f_cat">Interruptores para adulto, apostas (incluindo bets brasileiras), redes sociais, streaming, jogos e malware/phishing reforçado. São listas curadas dos domínios mais conhecidos (438 entradas, 433 efetivas): cobertura forte dos nomes famosos, <b>não bloqueio total</b> da categoria. Efeitos colaterais de propósito: Social bloqueia os domínios de WhatsApp/Telegram/Discord; Jogos bloqueia os domínios de Steam/Epic/Ubisoft/Riot. Ligue só sabendo disso.</p></div>
+    <div class="card"><h3 data-i18n-html="f_safe_t">SafeSearch + YouTube restrito</h3> <p data-i18n-html="f_safe">Interruptor que força SafeSearch nos buscadores suportados e o modo restrito do YouTube, reescrevendo só os hosts reais de busca/vídeo (não Gmail/Drive). Ligar a categoria Adulto também força isso. A lista de “permitir sempre” <b>não</b> vence o SafeSearch. E atenção: forçar SafeSearch não transforma a rede em controle parental completo — app com DNS próprio ou VPN contorna, como qualquer filtro por DNS.</p></div>
+    <div class="card"><h3 data-i18n-html="f_pause_t">Pausar por 5 ou 30 minutos</h3> <p data-i18n-html="f_pause">Botões no painel pausam a proteção por 5 ou 30 min (ou até retomar manualmente) — útil pra testar se um site quebrou por causa do bloqueio. Pausar pausa o conjunto: bloqueio, categorias, SafeSearch e proteção contra rebinding. Durante a pausa, anúncio passa. <b>Ressalva do cache:</b> respostas reais obtidas durante a pausa podem ficar no cache da plaquinha (e no do aparelho) e continuar valendo depois de retomar, até o TTL daquela resposta expirar — ou seja, anúncio pode passar um tempo após o fim da pausa, sem a proteção estar presa pausada.</p></div>
+    <div class="card"><h3 data-i18n-html="f_allow_t">Permitir sempre (allowlist) e bloquear sempre</h3> <p data-i18n-html="f_allow">Se um domínio legítimo cair no bloqueio, libere em 1 clique nas consultas recentes (o log de consultas é opcional e vem desligado, por privacidade) ou cadastre em “Permitir sempre”. A allowlist vence bloqueio e categorias, mas não o SafeSearch. “Bloquear sempre” faz o inverso pros domínios que você escolher.</p></div>
+    <div class="card"><h3 data-i18n-html="f_list_t">Atualizar a lista de bloqueio</h3> <p data-i18n-html="f_list">Três caminhos: enviar um novo <code>blocklist.bin</code> pelo painel; colar uma URL HTTPS pública cujo certificado encadeie numa das <b>raízes de CA embutidas</b> no firmware (DigiCert G2/G3, ISRG Root X1/Let's Encrypt, GTS Root R1, GlobalSign R3 e Sectigo R46 — <code>http://</code>, certificado próprio e CA pública fora dessa lista são recusados, mesmo sendo uma CA conhecida) e clicar em “Atualizar blocklist agora”; ou salvar essa URL pra atualização automática semanal — ela só roda com a placa no Wi-Fi, relógio sincronizado via NTP e mais de ~10 min ligada desde o boot; sem NTP válido, a checagem semanal não dispara e a lista fica como está. A lista nova é validada (formato, CRC e ordenação) e escrita no slot inativo (A/B): se algo falhar no meio, a lista ativa anterior é mantida. <b>Capacidade atual: até 72.000 domínios</b> — limite do firmware v1.1.2; placa com flash maior não aumenta esse teto nesta versão, e listas gigantes (200 mil+) não cabem inteiras.</p></div>
+    <div class="card"><h3 data-i18n-html="f_ota_t">Atualizar o firmware (OTA)</h3> <p data-i18n-html="f_ota">Depois da primeira gravação, atualização é pelo painel (<b>Sistema → Atualizar firmware</b>), sem cabo: o OTA exige login e recusa downgrade, imagem inválida e <b>imagem factory</b> (a factory é só pro instalador/USB; no OTA vai a imagem de app/OTA da release). O rollback tem janela: a imagem nova só é marcada válida depois de ~1 min saudável ligada; se ela entrar em loop de falha <b>antes</b> disso, tende a voltar pra anterior — depois de marcada válida, não há rollback automático. <b>Mas o OTA não tem assinatura criptográfica</b>: quem tiver a senha de administrador consegue instalar firmware — proteja essa senha e não exponha o painel à internet.</p></div>
+  </div>
+  <h3 data-i18n-html="f_more_t">E mais, na v1.1.2</h3> <p data-i18n-html="f_more">Cache de respostas pra rede não ficar lenta; DNS-over-TCP pra respostas grandes; detecção de rastreador escondido atrás de CNAME; proteção contra DNS rebinding (resposta pública apontando pra IP privado é barrada, com exceções exatas que você cadastrar); DoH opcional com TLS validado contra as raízes de CA embutidas no firmware (provedor cuja CA não está nessa lista não conecta; se o DoH falhar, o padrão é cair pra UDP comum — consulta pode vazar em claro — ou ative o “DoH estrito” pra falha virar erro); backup das configurações em JSON, sem senhas; aviso de versão nova ao abrir o painel (a checagem roda ao abrir o painel, com Wi-Fi/internet e relógio sincronizado, no máximo a cada 6 h após uma checagem com sucesso; sem isso o aviso pode não aparecer — e ele só avisa, não atualiza sozinho).</p>
+</section>
+
+<section id="recuperacao">
+  <h2 data-i18n-html="rec_t">Se algo der errado (recuperação)</h2>
+  <ul>
+    <li data-i18n-html="rec1"><b>Travou?</b> Um watchdog reinicia a plaquinha se ela travar (em torno de 30 s). Se ela ficar fora de vez (energia, tomada, Wi-Fi morto) e for o único DNS, a casa parece ficar sem internet — é o compromisso do DNS secundário, explicado no passo 3.</li>
+    <li data-i18n-html="rec2"><b>Wi-Fi caiu ou mudou?</b> Ela continua tentando reconectar e, depois de ~45 s fora, reabre a rede <code>XoAds-Setup</code> (senha pública <code>xoads-setup</code>) pra você corrigir sem resetar. Enquanto o Wi-Fi não volta, esse AP de recuperação fica em ciclo: <b>~30 min aberto, ~10 min fechado</b>, reabrindo sozinho. Se ele estiver na fase fechada, um <b>toque curto no BOOT</b> (apertar e soltar, ~0,2–5 s, com a placa ligada há pelo menos 15 s) reabre na hora — sem segurar até 5 s, que é reset de fábrica. Numa placa já configurada, esse formulário de recuperação exige a senha de administrador atual — a senha pública do ponto de acesso, sozinha, não libera painel nem API.</li>
+    <li data-i18n-html="rec3"><b>Esqueceu a senha de administrador ou quer começar do zero?</b> Segurar o botão BOOT por 5 s ou mais (com a placa ligada há pelo menos 15 s) faz reset de fábrica — diferente do toque curto acima, que só reabre o AP de recuperação: apaga Wi-Fi, senha e blocklist, e ela volta ao passo 2. Também dá pra regravar pelo instalador desta página. Backup de configurações exportado antes ajuda a remontar — ele não contém senhas, então elas precisam ser recriadas.</li>
+  </ul>
+</section>
+
+<section id="limitacoes">
+  <h2 data-i18n-html="lim_t">Limitações honestas da v1.1.2</h2>
+  <ul>
+    <li data-i18n-html="lim1"><b>Não testada em placa real.</b> Compila pras duas placas e passa nos testes automatizados de host, mas comportamento em hardware de verdade (Wi-Fi, calor, fonte fraca, roteador específico) ainda não foi comprovado. Trate como pré-release.</li><li data-i18n-html="lim2"><b>Sem servidor DNS IPv6.</b> Se o roteador anuncia DNS IPv6, aparelhos podem usar ele e fugir do filtro sem sintoma. Desative o anúncio de DNS IPv6 no roteador (ou o IPv6 da LAN) se quiser o filtro valendo.</li>
+    <li data-i18n-html="lim3"><b>Painel em HTTP puro na rede local.</b> Senhas trafegam em claro dentro da sua rede. Não faça port-forward do painel pra internet e não exponha a plaquinha fora da LAN; a proteção dela foi pensada pra rede doméstica, não pra internet aberta.</li><li data-i18n-html="lim4"><b>OTA sem assinatura criptográfica.</b> Login + validações existem, mas não há assinatura que prove a origem do firmware: quem tem a senha de administrador instala o que quiser. Senha forte e painel só na LAN são a mitigação atual.</li>
+    <li data-i18n-html="lim5"><b>Capacidade de 72.000 domínios.</b> A OISD small (69.234) cabe; listas de 200 mil+ não cabem inteiras nesta versão, e flash maior não muda o teto do firmware. Lista maior também não é automaticamente melhor: pode trazer mais falso positivo.</li><li data-i18n-html="lim6"><b>Senha do Wi-Fi guardada sem criptografia de flash</b> e senha do ponto de acesso de setup pública: quem tiver acesso físico à placa/flash, ou estiver no alcance durante a janela de setup/recuperação, tem vantagem. Configure rápido, perto da placa, e trate acesso físico como acesso às configurações.</li>
+    <li data-i18n-html="lim7"><b>Wi-Fi só 2,4 GHz</b> e desempenho de plaquinha barata: cache e limites de consultas simultâneas existem pra ela não virar gargalo numa casa típica, mas rede muito grande ou uso muito intenso pode esbarrar nesses limites — e isso ainda não foi medido em placa real.</li>
+  </ul>
+</section>
+
+<section id="candidata-futuro">
+  <h2 data-i18n-html="fut_t">Candidata e plano futuro (não é o que você instala hoje)</h2>
+  <div class="card candidate"><h3 data-i18n-html="fut_c_t">🟡 Candidata v1.1.3 — em revisão</h3> <p data-i18n-html="fut_c">Status, sem enfeite: <b>em revisão, não publicada e não testada em placa</b>. Não há download dela nesta página, não há data e não há promessa de que seja publicada ou do que traga se for. O que dá pra instalar e baixar hoje continua sendo a v1.1.2 pré-release, com os recursos e limitações descritos acima.</p></div>
+  <h3 data-i18n-html="fut_p_t">🔵 Plano futuro — modos seguro e capacidade (em estudo)</h3> <p data-i18n-html="fut_p_i">Isto é plano, não recurso: pode mudar de desenho, pode não sair, e não tem data. A ideia é deixar a pessoa escolher a prioridade, sabendo o preço de cada uma:</p>
+  <div class="grid">
+    <div class="card future"><h3 data-i18n-html="fut_safe_t">Modo seguro — prioridade: a casa não ficar sem internet</h3> <p data-i18n-html="fut_safe"><b>Vantagem esperada:</b> se algo der errado (placa, lista ou rede), o sistema tenderia a relaxar a proteção em vez de deixar a casa sem resolver nomes. <b>Desvantagens:</b> o risco central é <b>disparo falso</b> — ele concluir que há problema quando não há, relaxar sem necessidade e deixar anúncio passar nesse período; e uma postura mais conservadora pode significar teto de lista menor ou bloqueio menos agressivo. Quanto disso se confirma, só teste em placa real diria.</p></div>
+    <div class="card future"><h3 data-i18n-html="fut_cap_t">Modo capacidade — prioridade: lista maior</h3> <p data-i18n-html="fut_cap"><b>Vantagem esperada:</b> caber uma lista bem maior que os 72.000 domínios atuais — a <b>estimativa corrigida é de ~115–124 mil domínios</b>. <b>Desvantagens e incertezas:</b> é estimativa de papel, <b>não medida</b> em placa real, e pode não se confirmar; lista maior pode trazer mais falso positivo (site legítimo barrado) e exigir mais da plaquinha em atualização/validação; e as margens de segurança desse desenho ainda precisam ser provadas em teste antes de qualquer promessa.</p></div>
+  </div>
+</section>
+
+<section id="sha256">
+  <h2 data-i18n-html="hash_t">Confira o SHA256 antes de gravar</h2> <p data-i18n-html="hash_i">Estes são os hashes SHA256 das imagens factory <b>v1.1.2</b> que o instalador desta página grava hoje. Baixou o .bin pela release? Confira antes de gravar: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, dentro da pasta docs) ou <code>certutil -hashfile arquivo.bin SHA256</code> (Windows). Se não bater, não grave — baixe de novo.</p>
   <ul class="hashlist">
-    <li><span data-i18n="hashclassic">ESP32 clássica</span> — <a href="firmware/XoAds-v1.1.2-ESP32-factory.bin"><code>XoAds-v1.1.2-ESP32-factory.bin</code></a><br><code class="hash">0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb</code></li>
+    <li><span data-i18n-html="hash_classic">ESP32 clássica</span> — <a href="firmware/XoAds-v1.1.2-ESP32-factory.bin"><code>XoAds-v1.1.2-ESP32-factory.bin</code></a><br><code class="hash">0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb</code></li>
     <li>ESP32-C3 — <a href="firmware/XoAds-v1.1.2-ESP32-C3-factory.bin"><code>XoAds-v1.1.2-ESP32-C3-factory.bin</code></a><br><code class="hash">53bfa45fa2f13e63b03fcc5ecc8fc37980cfa8e70db9796725b0e332b54e0f24</code></li>
   </ul>
-  <p><a class="btn alt" href="SHA256SUMS.txt" data-i18n="hashdl">Baixar SHA256SUMS.txt</a></p>
+  <p><a class="btn alt" href="SHA256SUMS.txt" data-i18n-html="hash_dl">Baixar SHA256SUMS.txt</a></p>
 </section>
 
-<section>
-  <h2 data-i18n="v111t">Correções da v1.1.2</h2>
-  <p data-i18n="v111intro">Correções de uma auditoria externa independente (o instalador acima já grava esta versão):</p>
-  <ul>
-    <li data-i18n="v111a">A tela de configuração inicial só aceita requisição vinda exatamente da plaquinha (validação exata de origem — domínio parecido não passa mais).</li>
-    <li data-i18n="v111b">Upload de firmware/blocklist nunca encaminha bytes além do tamanho declarado.</li>
-    <li data-i18n="v111c">Avisos de compilação dos testes corrigidos; os testes de host agora rodam com avisos tratados como erro.</li>
-    <li data-i18n="v111d">Limitações que continuam, sem maquiagem: painel em HTTP puro na rede local (nunca faça port-forward), OTA sem assinatura criptográfica e sem DNS IPv6.</li>
-      </ul>
-</section>
-
-<section>
-  <h2 data-i18n="dnst">DNS primário e secundário no roteador</h2>
-  <div class="grid">
-    <div class="card"><h3 data-i18n="dns1t">Primário: a plaquinha</h3><p data-i18n-html="dns1">O <b>DNS primário</b> é o IP da plaquinha — é ele que bloqueia. Reserve esse IP no roteador (reserva DHCP pelo MAC) pra ele nunca mudar.</p></div>
-    <div class="card"><h3 data-i18n="dns2t">Secundário: reserva opcional</h3><p data-i18n-html="dns2">O <b>DNS secundário</b> é opcional: <code>9.9.9.9</code> (Quad9) ou <code>1.1.1.1</code> (Cloudflare). Se a plaquinha desligar ou travar, os aparelhos caem pra ele e a casa não fica “sem internet”.</p></div>
-    <div class="card"><h3 data-i18n="dns3t">O compromisso</h3><p data-i18n="dns3">Alguns aparelhos consultam o secundário mesmo com a plaquinha no ar, e parte dos anúncios pode vazar. Bloqueio máximo: secundário vazio. Nunca ficar sem internet: secundário preenchido.</p></div>
-  </div>
-  <details><summary data-i18n="dnsqt">Como configurar no roteador, passo a passo</summary>
-    <ol>
-      <li data-i18n-html="dnsstep1">Abra a página do roteador (geralmente <code>192.168.1.1</code> ou <code>192.168.0.1</code>) e faça login.</li>
-      <li data-i18n-html="dnsstep2">Ache a seção <b>LAN / DHCP</b> (às vezes dentro de Rede ou Avançado).</li>
-      <li data-i18n="dnsstep3">Reserve um IP fixo pra plaquinha (reserva DHCP pelo endereço MAC).</li>
-      <li data-i18n-html="dnsstep4">Nos campos <b>DNS primário / secundário</b> (ou DNS 1 / DNS 2): primário = IP da plaquinha; secundário = vazio, ou <code>9.9.9.9</code> / <code>1.1.1.1</code> como reserva.</li>
-      <li data-i18n="dnsstep5">Salve e renove a conexão dos aparelhos (desligue e ligue o Wi-Fi, ou reinicie) pra pegarem o DNS novo.</li>
-      <li data-i18n-html="dnsstep6">Confira no painel (<code>xoads.local</code>) se as consultas estão chegando e sendo bloqueadas.</li>
-    </ol>
-  </details>
-</section>
-
-<section>
-  <h2>FAQ</h2>
-  <details><summary data-i18n="q1">Afeta o ping no LoL e em jogos?</summary><p data-i18n="a1">Não. DNS só é usado para abrir site e fazer login; a partida em si não passa por ele. Seu ping continua o mesmo.</p></details>
-  <details><summary data-i18n="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n="a2">Normalmente, inclusive download em velocidade cheia — com a categoria Jogos desligada. Ligou Jogos, Steam/Epic/Ubisoft são bloqueados de propósito. O mesmo vale pra categoria Social: ela derruba WhatsApp, Telegram e Discord.</p></details>
-  <details><summary data-i18n="q3">E se a plaquinha cair?</summary><p data-i18n="a3">Se travar, o watchdog reinicia ela sozinho em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja a seção “DNS primário e secundário” acima.</p></details>
-  <details><summary data-i18n="q4">Precisa deixar um PC ligado?</summary><p data-i18n="a4">Não. Só a plaquinha numa tomada USB qualquer, gastando menos de 1 W.</p></details>
-  <details><summary data-i18n="q5">Já foi testado?</summary><p data-i18n="a5">Sendo honesto: ainda não em placa real. O firmware compila para as duas placas e os testes automatizados passam, mas a v1.1.2 é uma pré-release até o primeiro teste em hardware. Use por sua conta.</p></details>
-  <details><summary data-i18n="q6">Como atualizo?</summary><p data-i18n="a6">Da 1.1.1 pra 1.1.2: OTA normal pelo painel. Da 1.1.0 ou anterior: regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição), o que apaga o Wi-Fi, a senha de administrador e a blocklist — exporte um backup antes, configure de novo depois e reenvie a blocklist.</p></details>
+<section id="faq">
+  <h2 data-i18n-html="faq_t">Perguntas frequentes</h2>
+  <details><summary data-i18n-html="q1">Afeta o ping em jogos (LoL etc.)?</summary><p data-i18n-html="a1">A partida em si não usa DNS — DNS entra ao abrir o jogo, fazer login e resolver nomes. Então o ping dentro da partida não deveria mudar por causa da plaquinha; se o Wi-Fi dela estiver com sinal ruim ou ela estiver sobrecarregada, abrir site/login pode ficar lento, o que é outra coisa.</p></details>
+  <details><summary data-i18n-html="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n-html="a2">Com a categoria Jogos desligada, o esperado é funcionar normalmente, inclusive download — os arquivos vêm de CDNs que não estão na lista padrão. Com Jogos ligada, Steam/Epic/Ubisoft/Riot são barrados de propósito. O mesmo vale pra categoria Social com WhatsApp, Telegram e Discord.</p></details>
+  <details><summary data-i18n-html="q3">E se a plaquinha cair?</summary><p data-i18n-html="a3">Se travar, o watchdog tende a reiniciar ela em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja o passo 3.</p></details>
+  <details><summary data-i18n-html="q4">Precisa deixar um PC ligado?</summary><p data-i18n-html="a4">Não: só a plaquinha numa fonte USB, com consumo esperado em torno de 0,5 W (ainda não medido em placa real). O PC só entra na primeira gravação e, se quiser, pra baixar a blocklist do kit.</p></details>
+  <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Ainda não. A v1.1.2 compila para ESP32 clássica e ESP32-C3 e passa nos testes automatizados de host, mas o primeiro teste em hardware real está pendente — por isso ela é pré-release, e por isso esta página evita prometer comportamento que ainda não foi medido. A candidata v1.1.3 também não foi testada nem publicada.</p></details>
+  <details><summary data-i18n-html="q6">Como atualizo?</summary><p data-i18n-html="a6">Da 1.1.1 pra 1.1.2: o caminho previsto é OTA pelo painel, mantendo as configurações. Da 1.1.0 ou anterior: regravar pelo instalador/USB (a tabela de partições mudou; OTA não move partição), o que apaga Wi-Fi, senha de administrador e blocklist — exporte um backup antes, configure de novo depois e reenvie a blocklist. E não envie a imagem factory no OTA (ela é recusada; factory é só pro instalador/USB) — use a imagem de app/OTA da release.</p></details>
+  <details><summary data-i18n-html="q7">Um site legítimo quebrou. E agora?</summary><p data-i18n-html="a7">Pause a proteção por 5 min no painel e recarregue o site (se não voltar na hora, pode ser cache do aparelho da resposta bloqueada — espere ~1 min e recarregue): se voltar, era o bloqueio. Aí libere o domínio em “Permitir sempre” (ou em 1 clique nas consultas recentes, se o log estiver ligado) e retome a proteção. Depois de retomar, respostas reais em cache (da plaquinha ou do aparelho) podem valer até o TTL expirar, então anúncio pode passar um tempo — isso não quer dizer que a pausa ficou presa. Se não voltar nem pausado, o problema provavelmente é outro (DNS do aparelho, IPv6, o próprio site).</p></details>
 </section>
 
 <footer>
-  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.1.2, ainda não testada em placa real.</p>
+  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Hoje: pré-release v1.1.2, ainda não testada em placa real · Candidata v1.1.3 em revisão, não publicada · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
 </footer>
 </main>
 <script>
-const T={
-pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},
-en:{title:"🚫 Xô Ads — whole-home ad blocking on an ESP32",
-badge:"⚠️ Pre-release v1.1.2 — not yet tested on real hardware",
-h1:"Ads all over the house? Shoo.",
-sub:"A tiny ESP32 board becomes your network's DNS and blocks ads and trackers on phones, TVs, PCs and apps — with nothing to install on each device.",
-install:"Install from your browser",
-unsupported:"Your browser doesn't support installing — use Chrome or Edge on a computer.",
-notallowed:"Installing needs HTTPS and permission to use the serial port.",
-installnote:"Plug the board into USB, click, and flash from Chrome/Edge. No software to download. Afterwards, download blocklist.bin from the release (button below) and upload it in the panel.",
-download:"Download the kit from the release",
-how:"How it works",
-s1t:"1. Flash the board",s1:"With the button above, straight from your browser (USB). ESP32-C3 Super Mini or classic ESP32, detected automatically.",
-s2t:"2. Connect it to Wi-Fi",s2:"The board creates the <code>XoAds-Setup</code> network (password <code>xoads-setup</code>). Join it and enter your 2.4 GHz Wi-Fi.",
-s3t:"3. Point your router's DNS at it",s3:"Set the board's IP as the DNS server in your router. The panel opens at <code>xoads.local</code>, where you upload the blocklist.",
-blocks:"What it blocks — and what it doesn't",
-yes:"✓ Blocks",y1:"Ads on websites, on every device on the network",y2:"Ads in mobile apps and games",y3:"Ads on Smart TVs",y4:"Trackers, including ones hiding behind CNAMEs",
-no:"✗ Doesn't block",n1:"Ads inside YouTube, Instagram and Facebook — they come from the same domain as the content, and no DNS blocker can separate that",n2:"Ads a site serves from its own domain",n3:"Devices using Private DNS (Android) or the router's IPv6 DNS — turn both off so they cannot bypass the filter",
-features:"Features",
-f1n:"69,234",f1:"domains on the blocklist (OISD small), updatable from the panel with validation and A/B slots",
-f2:"Firmware updates over the web, with rollback — no cable after the first flash. OTA has no cryptographic signature: whoever holds the admin password can install firmware, so protect that password",
-f3t:"Web panel",f3:"Bilingual panel (PT/EN with flags) at xoads.local: statistics, pause for 5/30 min, one-click domain allow, diagnostics and config backup. The panel is plain HTTP on your LAN — never port-forward it to the internet",
-f5t:"Categories",f5:"Optional toggles for adult, gambling, social media, streaming, games and malware/phishing — curated lists of the best-known domains (438 entries, 433 effective), not total blocking",
-f4:"If it hangs, it restarts itself; recovery mode if Wi-Fi drops. DNS cache so the network stays fast",
-board:"Recommended board: ESP32-C3 Super Mini — around R$ 24.90 seen on Shopee Brazil in Dec/2026 (prices change). Any classic ESP32 with 4 MB flash also works; ESP32-S3 is not supported.",
-q1:"Does it affect ping in LoL and other games?",a1:"No. DNS is only used to open websites and log in; the match itself never goes through it. Your ping stays the same.",
-q2:"Do Steam, Epic and Ubisoft still work?",a2:"Normally, including full-speed downloads — with the Games category off. Turn Games on and Steam/Epic/Ubisoft are blocked on purpose. Same for the Social category: it takes down WhatsApp, Telegram and Discord.",
-dnst:"Primary and secondary DNS in your router",
-dns1t:"Primary: the board",dns1:"The <b>primary DNS</b> is the board's IP — that's the one doing the blocking. Reserve that IP in the router (DHCP reservation by MAC) so it never changes.",
-dns2t:"Secondary: optional fallback",dns2:"The <b>secondary DNS</b> is optional: <code>9.9.9.9</code> (Quad9) or <code>1.1.1.1</code> (Cloudflare). If the board powers off or hangs, devices fall back to it and the house doesn't look \u201coffline\u201d.",
-dns3t:"The trade-off",dns3:"Some devices query the secondary even while the board is up, so part of the ads can leak through. Maximum blocking: leave the secondary empty. Never lose internet: fill it in.",
-dnsqt:"How to configure it in your router, step by step",
-dnsstep1:"Open the router's admin page (usually <code>192.168.1.1</code> or <code>192.168.0.1</code>) and log in.",
-dnsstep2:"Find the <b>LAN / DHCP</b> section (sometimes under Network or Advanced).",
-dnsstep3:"Reserve a fixed IP for the board (DHCP reservation by MAC address).",
-dnsstep4:"In the <b>Primary / Secondary DNS</b> fields (or DNS 1 / DNS 2): primary = board IP; secondary = empty, or <code>9.9.9.9</code> / <code>1.1.1.1</code> as fallback.",
-dnsstep5:"Save, then renew each device's connection (toggle Wi-Fi off/on, or restart it) so it picks up the new DNS.",
-dnsstep6:"Check the panel (<code>xoads.local</code>) to confirm queries are arriving and being blocked.",
-q3:"What if the board goes down?",a3:"If it hangs, the watchdog restarts it on its own within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See the \u201cPrimary and secondary DNS\u201d section above.",
-q4:"Do I need a PC running all the time?",a4:"No. Just the board on any USB power supply, using under 1 W.",
-q5:"Has it been tested?",a5:"Honestly: not on real hardware yet. The firmware compiles for both boards and the automated tests pass, but v1.1.2 is a pre-release until the first hardware test. Use at your own risk.",
-updatenote:"<b>⚠️ Upgrading?</b> From v1.1.1 to v1.1.2 it is a normal OTA update from the panel, keeping everything. From v1.1.0 (or older) the partition table changed: reflashing from here/USB is required (OTA cannot move partitions) and <b>erases the Wi-Fi settings, the admin password and the blocklist</b> — export a backup first, set it up again and re-upload the blocklist afterwards.",
-hasht:"Check the SHA256 before flashing",
-hashintro:"These are the SHA256 hashes of the <b>v1.1.2</b> factory images this page's installer flashes today. Downloaded the .bin from the release? Verify it before flashing: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, inside the docs folder) or <code>certutil -hashfile file.bin SHA256</code> (Windows). If it doesn't match, don't flash it — download it again.",
-hashclassic:"Classic ESP32",
-hashdl:"Download SHA256SUMS.txt",
-v111t:"v1.1.2 fixes",
-v111intro:"Fixes from an independent external audit (the installer above already flashes this version):",
-v111a:"The initial setup page only accepts requests coming exactly from the board itself (exact origin validation — lookalike domains no longer pass).",
-v111b:"Firmware/blocklist uploads never forward bytes beyond the declared size.",
-v111c:"Test build warnings fixed; host tests now run with warnings as errors.",
-v111d:"Limitations that remain, unvarnished: plain-HTTP panel on your LAN (never port-forward it), unsigned OTA, and no IPv6 DNS.",
-q6:"How do I upgrade?",a6:"From 1.1.1 to 1.1.2: normal OTA from the panel. From 1.1.0 or older: reflash via the installer/USB (the partition table changed; OTA cannot move partitions), which erases the Wi-Fi settings, the admin password and the blocklist — export a settings backup first, set the board up again afterwards, and re-upload the blocklist.",
-foot:"A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Pre-release v1.1.2, not yet tested on real hardware."}};
+const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},en:{
+"badge": "⚠️ Pre-release v1.1.2 — not yet tested on real hardware",
+"h1": "Ads all over the house? Shoo.",
+"sub": "A tiny ESP32 board becomes your network's DNS and tends to block ads and trackers on phones, TVs, PCs and apps — when they come from domains separate from the content and the devices actually use this DNS. No blocker to install on each device.",
+"install": "Install from your browser",
+"unsupported": "Your browser doesn't support installing — use Chrome or Edge on a computer.",
+"notallowed": "Installing needs HTTPS (or localhost) and permission to use the serial port.",
+"installnote": "Plug the board in over USB with a data cable, click, and flash from Chrome/Edge. After the first setup, download <code>blocklist.bin</code> from the release (button below) and upload it in the panel — before that it only uses a slim seed list.",
+"download": "Download the kit from the release (v1.1.2)",
+"updatenote": "<b>⚠️ Upgrading?</b> From v1.1.1 to v1.1.2, the intended path is OTA from the panel, keeping your settings. From v1.1.0 (or older) the partition table changed: reflashing from here/USB is required (OTA cannot move partitions) and <b>erases the Wi-Fi settings, the admin password and the blocklist</b> — export a backup first, set it up again and re-upload the blocklist afterwards.",
+"states_t": "Three states, kept separate",
+"states_i": "So what exists doesn't get mixed up with what is under review or just a plan, this page labels everything in three states — in Portuguese and in English, with the same content:",
+"st1_t": "🟢 Today: v1.1.2 (pre-release)",
+"st1": "This is the version this page's installer flashes and the one in the release download. Everything this page describes as a feature is a feature of <b>this version</b>. It has <b>not been tested on real hardware yet</b>: it compiles for both boards and the automated host tests pass, but the first hardware test is still pending. Use at your own risk.",
+"st2_t": "🟡 Candidate: v1.1.3 (under review)",
+"st2": "There is a v1.1.3 candidate <b>under review</b>. It is <b>not published, has not been tested on a board</b>, and has <b>no download on this page</b>. There is no date and no promise that it will ship, or of what it would bring. Meanwhile, the installer and the release stay on v1.1.2.",
+"st3_t": "🔵 Future plan: safe and capacity modes",
+"st3": "An idea under study, with <b>no date and no promise</b> it will be implemented: a <b>safe mode</b> (priority: not taking the house offline; risk: a false trigger relaxing protection unnecessarily) and a <b>capacity mode</b> (priority: a bigger list, corrected estimate of <b>~115k–124k</b> domains, <b>not measured</b> on a board). Details and downsides in their own section below.",
+"what_t": "What it is, in plain language",
+"what1": "When a device opens a site or app, it asks DNS: “what is the address of this domain?”. Xô Ads answers those questions on your network: if the domain is on the blocklist, in the default mode it returns an empty address (<code>0.0.0.0</code> for IPv4, <code>::</code> for IPv6; you can switch to <code>NXDOMAIN</code> in the panel) and the ad/tracker tends not to load; if it isn't, it asks a public resolver (Quad9/Cloudflare by default; DNS-over-HTTPS is optional) and passes the answer back.",
+"what2": "It doesn't “read” page content or break encryption: it only decides, from the domain name, whether a query gets answered or blocked. That's why it reaches TVs, phones and apps that take no extensions — and, for the same reason, it can't separate ads served from the same domain as the content (see below).",
+"what3": "The board stays on any USB power supply (expected draw around 0.5 W, not yet measured on real hardware). No PC needs to stay on.",
+"blocks_t": "What it blocks — and what it doesn't",
+"yes_t": "✓ Tends to block",
+"y1": "Ads on websites, on devices using the board's DNS",
+"y2": "Ads in mobile apps and games, when served from known ad domains",
+"y3": "Ads on Smart TVs, under the same conditions",
+"y4": "Trackers, including ones hiding behind first-party CNAMEs (the answer is inspected)",
+"no_t": "✗ Doesn't block",
+"n1": "Ads inside YouTube, Instagram and Facebook: they come from the same domain as the content, and a DNS blocker has no way to separate one from the other. For that, use a browser/app blocker.",
+"n2": "Ads a site serves from its own domain, or from a domain that isn't on any list yet.",
+"n3": "Devices that bypass the board's DNS: “Private DNS” (Android/DoT), encrypted DNS built into an app, or IPv6 DNS advertised by the router. Turn those routes off if you want the filter to apply to that device.",
+"board_t": "Which board to buy",
+"board1": "<b>Recommended: ESP32-C3 Super Mini</b> (4 MB flash). Price reference seen on Shopee Brazil in Dec/2026: ~R$ 24.90 — prices change, check before buying.",
+"board2": "<b>Also works: classic ESP32</b> (e.g. DevKit) with 4 MB flash and Wi-Fi. In v1.1.2, ESP32-S3 is not supported; ESP8266, ESP32-H2 (no Wi-Fi) and 2 MB modules don't work for this firmware.",
+"board3": "You also need a <b>USB data cable</b> for the first flash (a charge-only cable can't talk to the computer) and, afterwards, a USB power supply to keep the board on near the router, with good 2.4 GHz Wi-Fi signal.",
+"steps_t": "Full step by step",
+"s1_t": "Step 1 — Flash the board from your browser",
+"s1a": "Open this page in <b>Chrome or Edge on a computer</b> (flashing uses Web Serial; don't count on Firefox/Safari, and in Brave it may not work). The page must be on HTTPS — the published one is.",
+"s1b": "Plug the board in over USB with the data cable and click <b>“Install from your browser”</b> (top of this page). Pick the board's serial port in the browser dialog and confirm. The installer detects ESP32-C3 vs. classic and flashes the matching v1.1.2 image.",
+"s1c": "If the browser asks to erase the board, accept on a new board or when reflashing from v1.1.0 or older — knowing it erases saved Wi-Fi, admin password and blocklist. Don't unplug mid-flash.",
+"s1d": "If the port doesn't show up, swap the cable (it must carry data), try another USB port and, if your board has BOOT/RST buttons, hold BOOT, tap RST/EN, release BOOT and try again.",
+"s2_t": "Step 2 — First setup (XoAds-Setup network)",
+"s2a": "Power the board from USB. Unconfigured, it creates the <code>XoAds-Setup</code> Wi-Fi network, password <code>xoads-setup</code>. <b>That password is public</b> (it's here and in the code): set it up promptly and near the board, because while that access point is open (30-minute window; then it closes and only reopens on a power cycle or a short BOOT press — see recovery), anyone in range can try to tamper with setup.",
+"s2b": "Join that network from your phone or PC and open <code>http://192.168.4.1</code>. If the page doesn't load, turn off mobile data on the phone (it may be avoiding the no-internet network) and retry.",
+"s2c": "Pick <b>your 2.4 GHz Wi-Fi</b> (the ESP32 can't see a 5 GHz-only network; if your router merges both under one name, you may need to split them or enable the 2.4 GHz band) and enter its password. In v1.1.2, accented network names and passwords (ç, ã, é) are accepted, but the limit is in <b>bytes</b>, not characters: network name up to 32 bytes and Wi-Fi password up to 63 bytes — each such accent counts as 2 bytes.",
+"s2d": "Create the panel <b>admin password</b> (8 to 128 <b>bytes</b>; an accent counts as 2 bytes) and keep it safe: it protects the panel, OTA and recovery. The optional static IP/gateway fields can stay empty — the recommended path is reserving the IP in the router (step 3). Save: the board restarts and joins your network.",
+"s3_t": "Step 3 — Reserve the IP and point the router's DNS at it",
+"s3a": "Find the IP the board got (router's client list, or try <code>http://xoads.local</code>) and <b>reserve that IP in the router</b> (DHCP reservation by MAC address). Without a reservation, a router reboot can give it a different IP — and the house DNS then points at nothing.",
+"s3b": "On the router's page (usually <code>192.168.1.1</code> or <code>192.168.0.1</code>), find the <b>LAN / DHCP</b> section and set the board's IP as the <b>primary DNS</b> (DNS 1). That's what does the blocking for devices using automatic settings.",
+"s3c": "<b>Secondary DNS: your call, with a trade-off.</b> Leaving it empty (or repeating the board's IP) tends to maximize blocking — but if the board powers off or hangs for good, the house stops resolving names (“no internet”) until it's back. Filling it with a public resolver (e.g. <code>9.9.9.9</code> Quad9 or <code>1.1.1.1</code> Cloudflare) keeps the house online if the board goes down — but some devices query the secondary even while the board is up, and some ads can leak through it.",
+"s3d": "Save in the router and renew each device's connection (toggle Wi-Fi off/on, or restart it) so it picks up the new DNS. If the router advertises <b>IPv6 DNS</b> (RDNSS) or a device uses <b>Private DNS</b>, turn those routes off — v1.1.2 has no IPv6 DNS server, and they bypass the filter.",
+"s3e": "If the ISP router locks that option, you can configure device by device (Windows/Android/iPhone/TV: manual DNS = board IP; on Android, “Private DNS” set to Off). Quick test on a PC: <code>nslookup doubleclick.net &lt;board-IP&gt;</code> should answer <code>0.0.0.0</code> in the default block mode (or <code>NXDOMAIN</code>, if you switched it) if the domain is on the loaded list; <code>nslookup example.com &lt;board-IP&gt;</code> should resolve normally.",
+"s4_t": "Step 4 — Panel and blocklist",
+"s4a": "Open the panel at <code>http://xoads.local</code> — if the name doesn't resolve on your device/network, use <code>http://&lt;board-IP&gt;</code>. Log in with the admin password created in step 2.",
+"s4b": "Download the v1.1.2 release kit (button at the top), and in the panel, under <b>Settings → Ready blocklist</b>, pick the kit's <code>blocklist.bin</code> file and click <b>Upload blocklist from PC</b>. That's the OISD small list, with 69,234 domains. Before this upload, only the slim seed list built into the firmware applies.",
+"s4c": "Check in the panel whether device queries are arriving and being blocked — that's how you know the new DNS took effect. Statistics and diagnostics (Wi-Fi signal, upstream latency, self-test) live in the same panel, bilingual PT/EN with flags.",
+"feat_t": "v1.1.2 features (what exists today)",
+"f_cat_t": "Categories (optional, off by default)",
+"f_cat": "Toggles for adult, gambling (including Brazilian betting sites), social media, streaming, games and reinforced malware/phishing. These are curated lists of the best-known domains (438 entries, 433 effective): strong coverage of famous names, <b>not total blocking</b> of a category. Deliberate side effects: Social blocks the domains of WhatsApp/Telegram/Discord; Games blocks the domains of Steam/Epic/Ubisoft/Riot. Turn them on knowing that.",
+"f_safe_t": "SafeSearch + YouTube Restricted",
+"f_safe": "A toggle that forces SafeSearch on supported search engines and YouTube Restricted mode, rewriting only the real search/video hosts (not Gmail/Drive). Turning on the Adult category also forces this. The “always allow” list does <b>not</b> override SafeSearch. And note: forcing SafeSearch doesn't turn the network into complete parental control — an app with its own DNS or a VPN bypasses it, like any DNS filter.",
+"f_pause_t": "Pause for 5 or 30 minutes",
+"f_pause": "Panel buttons pause protection for 5 or 30 min (or until you resume manually) — handy to test whether a site broke because of blocking. Pausing pauses the whole set: blocking, categories, SafeSearch and rebinding protection. During the pause, ads get through. <b>Cache caveat:</b> real answers fetched during the pause can stay in the board's cache (and the device's) and keep applying after you resume, until that answer's TTL expires — so ads may get through for a while after the pause ends, without protection being stuck paused.",
+"f_allow_t": "Always allow (allowlist) and always block",
+"f_allow": "If a legitimate domain gets blocked, allow it in one click from recent queries (the query log is optional and off by default, for privacy) or add it under “Always allow”. The allowlist wins over blocking and categories, but not over SafeSearch. “Always block” does the reverse for domains you choose.",
+"f_list_t": "Updating the blocklist",
+"f_list": "Three ways: upload a new <code>blocklist.bin</code> in the panel; paste a public HTTPS URL whose certificate chains to one of the <b>root CAs embedded</b> in the firmware (DigiCert G2/G3, ISRG Root X1/Let's Encrypt, GTS Root R1, GlobalSign R3 and Sectigo R46 — <code>http://</code>, self-signed certs and public CAs outside that list are refused, even well-known ones) and click “Update blocklist now”; or save that URL for weekly auto-update — it only runs with the board on Wi-Fi, an NTP-synced clock and more than ~10 min of uptime since boot; without valid NTP, the weekly check doesn't fire and the list stays as it is. The new list is validated (format, CRC and ordering) and written to the inactive slot (A/B): if something fails midway, the previous active list is kept. <b>Current capacity: up to 72,000 domains</b> — a v1.1.2 firmware limit; a board with bigger flash doesn't raise that ceiling in this version, and giant lists (200k+) don't fit whole.",
+"f_ota_t": "Updating the firmware (OTA)",
+"f_ota": "After the first flash, updates go through the panel (<b>System → Update firmware</b>), no cable: OTA requires login and refuses downgrades, invalid images and <b>factory images</b> (the factory image is only for the installer/USB; OTA takes the release's app/OTA image). Rollback has a window: the new image is only marked valid after ~1 healthy minute running; if it gets stuck in a failure loop <b>before</b> that, it tends to roll back to the previous one — once marked valid, there is no automatic rollback. <b>But OTA has no cryptographic signature</b>: whoever holds the admin password can install firmware — protect that password and don't expose the panel to the internet.",
+"f_more_t": "And more, in v1.1.2",
+"f_more": "Response cache so the network stays fast; DNS-over-TCP for large answers; detection of trackers hiding behind CNAMEs; DNS rebinding protection (a public answer pointing at a private IP is blocked, with exact exceptions you register); optional DoH with TLS validated against the root CAs embedded in the firmware (a provider whose CA isn't on that list won't connect; if DoH fails, the default falls back to plain UDP — queries may leak in clear text — or enable “Strict DoH” so failure becomes an error); settings backup as JSON, without passwords; new-version notice when you open the panel (the check runs on opening the panel, with Wi-Fi/internet and a synced clock, at most every 6 h after a successful check; without those the notice may not appear — and it only notifies, it doesn't update by itself).",
+"rec_t": "If something goes wrong (recovery)",
+"rec1": "<b>Hung?</b> A watchdog restarts the board if it hangs (around 30 s). If it stays down for good (power, unplugged, dead Wi-Fi) and it's the only DNS, the house looks offline — that's the secondary-DNS trade-off explained in step 3.",
+"rec2": "<b>Wi-Fi down or changed?</b> It keeps trying to reconnect and, after ~45 s out, reopens the <code>XoAds-Setup</code> network (public password <code>xoads-setup</code>) so you can fix it without resetting. While Wi-Fi stays down, that recovery AP cycles: <b>~30 min open, ~10 min closed</b>, reopening on its own. If it's in the closed phase, a <b>short BOOT press</b> (press and release, ~0.2–5 s, with the board on for at least 15 s) reopens it right away — don't hold it to 5 s, which is a factory reset. On an already-configured board, that recovery form requires the current admin password — the access point's public password alone unlocks neither panel nor API.",
+"rec3": "<b>Forgot the admin password or want a fresh start?</b> Holding the BOOT button for 5 s or more (with the board on for at least 15 s) does a factory reset — unlike the short press above, which only reopens the recovery AP: it erases Wi-Fi, password and blocklist, and it's back to step 2. You can also reflash from this page's installer. A settings backup exported beforehand helps rebuild — it contains no passwords, so those must be recreated.",
+"lim_t": "Honest limitations of v1.1.2",
+"lim1": "<b>Not tested on real hardware.</b> It compiles for both boards and passes the automated host tests, but behavior on actual hardware (Wi-Fi, heat, weak power supply, your specific router) hasn't been proven yet. Treat it as a pre-release.",
+"lim2": "<b>No IPv6 DNS server.</b> If the router advertises IPv6 DNS, devices may use it and bypass the filter silently. Turn off IPv6 DNS advertisement in the router (or LAN IPv6) if you want the filter to apply.",
+"lim3": "<b>Panel is plain HTTP on your local network.</b> Passwords travel in clear text inside your network. Don't port-forward the panel to the internet and don't expose the board outside the LAN; its protections were designed for a home network, not the open internet.",
+"lim4": "<b>OTA without cryptographic signature.</b> Login and validations exist, but there's no signature proving firmware origin: whoever holds the admin password installs whatever they want. A strong password and panel-only-on-LAN are the current mitigation.",
+"lim5": "<b>72,000-domain capacity.</b> OISD small (69,234) fits; 200k+ lists don't fit whole in this version, and bigger flash doesn't change the firmware ceiling. A bigger list also isn't automatically better: it can bring more false positives.",
+"lim6": "<b>Wi-Fi password stored without flash encryption</b>, and the setup access-point password is public: anyone with physical access to the board/flash, or in range during the setup/recovery window, has an advantage. Set up quickly, near the board, and treat physical access as access to the settings.",
+"lim7": "<b>2.4 GHz Wi-Fi only</b>, with cheap-board performance: cache and concurrent-query limits exist so it doesn't become a bottleneck in a typical home, but a very large network or very heavy use can hit those limits — and that hasn't been measured on real hardware yet.",
+"fut_t": "Candidate and future plan (not what you install today)",
+"fut_c_t": "🟡 v1.1.3 candidate — under review",
+"fut_c": "Status, unvarnished: <b>under review, not published and not tested on a board</b>. There's no download for it on this page, no date, and no promise it will be published or what it would bring if it is. What you can install and download today remains the v1.1.2 pre-release, with the features and limitations described above.",
+"fut_p_t": "🔵 Future plan — safe and capacity modes (under study)",
+"fut_p_i": "This is a plan, not a feature: the design may change, it may never ship, and it has no date. The idea is letting you pick the priority, knowing each one's price:",
+"fut_safe_t": "Safe mode — priority: the house doesn't lose internet",
+"fut_safe": "<b>Expected advantage:</b> if something goes wrong (board, list or network), the system would tend to relax protection instead of leaving the house unable to resolve names. <b>Downsides:</b> the central risk is a <b>false trigger</b> — concluding there's a problem when there isn't, relaxing unnecessarily and letting ads through in that window; and a more conservative stance may mean a lower list ceiling or less aggressive blocking. How much of this holds up, only real-hardware testing would tell.",
+"fut_cap_t": "Capacity mode — priority: a bigger list",
+"fut_cap": "<b>Expected advantage:</b> fitting a much bigger list than today's 72,000 domains — the <b>corrected estimate is ~115k–124k domains</b>. <b>Downsides and uncertainties:</b> it's a paper estimate, <b>not measured</b> on real hardware, and may not hold up; a bigger list can bring more false positives (legitimate sites blocked) and demand more from the board during update/validation; and this design's safety margins still need to be proven in testing before any promise.",
+"hash_t": "Check the SHA256 before flashing",
+"hash_i": "These are the SHA256 hashes of the <b>v1.1.2</b> factory images this page's installer flashes today. Downloaded the .bin from the release? Verify it before flashing: <code>sha256sum -c SHA256SUMS.txt</code> (Linux/macOS, inside the docs folder) or <code>certutil -hashfile file.bin SHA256</code> (Windows). If it doesn't match, don't flash it — download it again.",
+"hash_classic": "Classic ESP32",
+"hash_dl": "Download SHA256SUMS.txt",
+"faq_t": "Frequently asked questions",
+"q1": "Does it affect ping in games (LoL etc.)?",
+"a1": "The match itself doesn't use DNS — DNS comes in when opening the game, logging in and resolving names. So in-match ping shouldn't change because of the board; if its Wi-Fi signal is poor or it's overloaded, opening sites/logging in can get slow, which is a different thing.",
+"q2": "Do Steam, Epic and Ubisoft still work?",
+"a2": "With the Games category off, they should work normally, downloads included — files come from CDNs that aren't on the default list. With Games on, Steam/Epic/Ubisoft/Riot are blocked on purpose. Same for the Social category with WhatsApp, Telegram and Discord.",
+"q3": "What if the board goes down?",
+"a3": "If it hangs, the watchdog tends to restart it within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See step 3.",
+"q4": "Do I need a PC running all the time?",
+"a4": "No: just the board on a USB power supply, expected draw around 0.5 W (not yet measured on real hardware). The PC only comes in for the first flash and, if you want, to download the kit's blocklist.",
+"q5": "Has it been tested on a real board?",
+"a5": "Not yet. v1.1.2 compiles for classic ESP32 and ESP32-C3 and passes the automated host tests, but the first real-hardware test is pending — that's why it's a pre-release, and why this page avoids promising behavior that hasn't been measured yet. The v1.1.3 candidate hasn't been tested or published either.",
+"q6": "How do I upgrade?",
+"a6": "From 1.1.1 to 1.1.2: the intended path is OTA from the panel, keeping settings. From 1.1.0 or older: reflash via the installer/USB (the partition table changed; OTA cannot move partitions), which erases Wi-Fi, admin password and blocklist — export a backup first, set the board up again afterwards, and re-upload the blocklist. And don't send the factory image over OTA (it's refused; factory is only for the installer/USB) — use the release's app/OTA image.",
+"q7": "A legitimate site broke. Now what?",
+"a7": "Pause protection for 5 min in the panel and reload the site (if it doesn't come back right away, it may be the device caching the blocked answer — wait ~1 min and reload): if it comes back, it was the blocking. Then allow the domain under “Always allow” (or in one click from recent queries, if the log is on) and resume protection. After resuming, cached real answers (on the board or the device) can apply until their TTL expires, so ads may get through for a while — that doesn't mean the pause is stuck. If it doesn't come back even paused, the problem is probably elsewhere (device DNS, IPv6, the site itself).",
+"foot": "A project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · Today: v1.1.2 pre-release, not yet tested on real hardware · v1.1.3 candidate under review, not published · Safe/capacity modes are a future plan, no date, no promise.",
+"title": "🚫 Xô Ads — whole-home ad blocking on an ESP32"
+}};
 const orig={};
-document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{const k=el.dataset.i18n||el.dataset.i18nHtml;orig[k]=el.innerHTML;});
+document.querySelectorAll("[data-i18n-html]").forEach(el=>{orig[el.dataset.i18nHtml]=el.innerHTML;});
 function setLang(l){
   document.documentElement.lang=l==="pt"?"pt-BR":"en";
   document.title=T[l].title;
-  document.querySelectorAll("[data-i18n],[data-i18n-html]").forEach(el=>{
-    const k=el.dataset.i18n||el.dataset.i18nHtml;
+  document.querySelectorAll("[data-i18n-html]").forEach(el=>{
+    const k=el.dataset.i18nHtml;
     el.innerHTML=l==="pt"?orig[k]:(T.en[k]??orig[k]);
   });
   document.getElementById("pun").hidden=l==="pt";
