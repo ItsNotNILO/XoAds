@@ -21,3 +21,11 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Secrets — never commit
+.env
+.env.*
+*.pem
+*.key
+*credentials*
+*secret*

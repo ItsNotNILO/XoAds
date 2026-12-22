@@ -13,40 +13,92 @@ Escrito do zero.
 > ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
 > compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
 > o primeiro teste em hardware real ainda está pendente. Trate a
-> **v1.1.0** como pré-release até esse teste acontecer.
+> **v1.1.1** como pré-release até esse teste acontecer.
+>
+> **Atualizando da v1.1.0 pra v1.1.1:** a tabela de partições mudou,
+> então a atualização exige regravar pelo instalador/USB (OTA não move
+> partição), e essa regravação **apaga o Wi-Fi, a senha de
+> administrador e a blocklist**: exporte um backup antes, configure a
+> plaquinha de novo e reenvie a blocklist depois.
 >
 > 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
 
 ## O que ele faz melhor
 
-- **OTA pela web** com partições duplas A/B e rollback — sem cabo USB
-  depois da primeira gravação.
+- **OTA pela web** com partições duplas A/B — sem cabo USB depois da
+  primeira gravação. O OTA exige login + header CSRF, recusa downgrade
+  e imagem inválida, e imagem que entra em panic-loop faz rollback (o
+  app só se marca válido depois de um minuto saudável). Não há
+  assinatura criptográfica: quem tem a senha de administrador instala
+  firmware, então proteja essa senha. **Nota da v1.1.1:** a tabela de
+  partições mudou (o espaço morto do coredump foi pros slots do app,
+  porque a imagem da C3 tinha estourado o slot), então atualizar pra
+  1.1.1 exige **regravar uma vez pelo instalador do navegador/USB** —
+  OTA não move partição. Essa regravação **apaga o Wi-Fi, a senha de
+  administrador e a blocklist**, então conte com configurar a
+  plaquinha de novo e reenviar a blocklist depois (exporte um backup
+  das configurações antes, se quiser — ele não contém senhas). Até a
+  1.1.1 ser publicada, o instalador do site ainda grava a 1.1.0,
+  então regravar agora não atualiza uma placa na 1.1.0.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
-  atualização não corrompe a lista ativa. Atualização automática semanal
-  opcional a partir de uma URL.
+  atualização não corrompe a lista ativa. A lista nova é escrita no slot
+  inativo (nunca uma terceira cópia temporária) e o slot antigo é
+  apagado depois da troca, então atualizações repetidas sempre cabem na
+  flash. Atualização automática semanal opcional a partir de uma URL
+  (na v1.1.1 ela não precisa mais de 6 horas contínuas ligada pra
+  rodar, então ciclos curtos de energia não deixam ela sem rodar).
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
-- **Cache** de 48 respostas completas com envelhecimento de TTL e cache
-  negativo; 20 consultas simultâneas em voo, retry no upstream secundário
+- **Cache** de 32 respostas completas com envelhecimento de TTL e cache
+  negativo; 32 consultas simultâneas em voo (máx. 8 por cliente,
+  consultas idênticas agrupadas), retry no upstream secundário
   em 900 ms e SERVFAIL em 2,8 s — o cliente nunca fica pendurado.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
   🎰 apostas (incluindo bets brasileiras), 📱 redes sociais, 🎬 streaming,
   🎮 jogos online e 🦠 malware/phishing reforçado. São listas curadas dos
-  domínios mais conhecidos de cada categoria (501 domínios no total) —
+  domínios mais conhecidos de cada categoria (438 entradas, 433 efetivas) —
   cobertura forte, **não total**: só a lista adulta completa tem dezenas
   de milhares de domínios e não cabe num ESP32. Adulto também força
-  SafeSearch e YouTube restrito. A lista "permitir sempre" sempre vence.
+  SafeSearch e YouTube restrito — e só os hosts reais de busca/vídeo são
+  reescritos, nunca Gmail/Drive. A lista de malware não bloqueia TLDs
+  inteiros nem sites de pesquisa de segurança. A lista "permitir
+  sempre" vence bloqueio/categorias, mas **não** vence o SafeSearch.
+  Efeitos colaterais: 📱 Social derruba WhatsApp, Telegram e Discord;
+  🎮 Jogos derruba Steam, Epic, Ubisoft e Riot.
 - **Segurança**: login de administrador, proteção CSRF,
   rate-limit por cliente, guarda anti-spoofing de upstream, cookie
   `SameSite=Strict`, **TLS validado** no DoH, na checagem de versão e no
-  download da blocklist (CAs raiz fixadas de Quad9, Cloudflare, Google,
-  Let's Encrypt e Sectigo — CA desconhecida é recusada, sem fallback
-  inseguro) e **proteção contra DNS rebinding** (resposta pública
-  apontando pra IP privado é bloqueada; registros locais e a lista de
-  permitir são exceção). O painel é pra sua rede local — não faça
-  port-forward dele pra internet.
+  download da blocklist (CAs raiz fixadas: DigiCert G3/G2, ISRG X1, GTS R1,
+  GlobalSign R3 e Sectigo R46 — CA desconhecida é recusada, sem fallback
+  de TLS inseguro) e **proteção contra DNS rebinding** (resposta pública
+  apontando pra IP privado é bloqueada, inclusive hints SVCB/HTTPS;
+  só registro local exato e item exato da lista de permitir são
+  exceção). A sessão expira, tem botão de sair, e dá pra trocar as
+  senhas de administrador e do Wi-Fi pelo painel. Na v1.1.1, SSID e
+  senhas de Wi-Fi/administrador com acento em UTF-8 (ex. `ç`, `ã`,
+  `é`) funcionam. Placa virgem expõe
+  **só o formulário de configuração** (API, OTA e reset ficam
+  travados até a senha existir, e o AP de setup fecha em 30 min). O
+  painel é **HTTP puro na sua rede local** — as senhas trafegam em
+  claro localmente, então nunca faça port-forward dele pra internet.
+  A senha do Wi-Fi fica na NVS sem criptografia de flash (quem tiver
+  acesso físico/à flash lê), e a senha do AP de setup/recovery é
+  pública: enquanto esse AP estiver aberto (janelas de 30 min; o
+  recovery reabre em ciclo de 10 min com o Wi-Fi fora), um vizinho no
+  alcance que capture o handshake WPA2 pode ler o tráfego de
+  configuração — configure logo e perto da placa. DNS/painel só
+  atendem a sua sub-rede (mais a sub-rede do AP de setup), não todo o
+  RFC1918. Registros locais só aceitam nomes internos (`.lan`,
+  `.local`, nome único...): nome público apontando pra IP da LAN é
+  recusado, inclusive via importação de backup.
+- **DNS-over-HTTPS (opcional; comportamento da v1.1.1)**: se o DoH
+  falhar, as consultas caem pra UDP comum pra casa continuar online
+  — mas esse fallback **não é criptografado**, então as consultas
+  podem vazar em claro. Se privacidade importa mais que
+  disponibilidade, ative **"DoH estrito (sem fallback)"** no painel:
+  aí uma falha do DoH não cai pra UDP comum.
 - **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
   este domínio" em 1 clique nas consultas recentes, diagnóstico com
   autoteste (sinal do Wi-Fi, latência do upstream, heap, última
@@ -76,6 +128,10 @@ Outras limitações honestas:
 - App com DNS criptografado embutido (DoH próprio, "DNS privado" do
   Android) **foge** do filtro. Desative o DNS privado nos aparelhos ou
   bloqueie no roteador.
+- **Sem DNS em IPv6 nesta versão.** Numa rede dual-stack que anuncia
+  servidor DNS IPv6 (RDNSS), os aparelhos podem fugir do filtro sem
+  sintoma. Desative o anúncio de DNS IPv6 no roteador (ou o IPv6 da
+  LAN) pra os aparelhos usarem o DNS IPv4 configurado.
 - Se a plaquinha desligar/travar e ela for o **único** DNS configurado,
   a casa fica sem resolver nomes ("sem internet") até ela voltar. O
   watchdog reinicia em ~30 s se algo travar, e dá pra configurar um
@@ -86,22 +142,26 @@ Outras limitações honestas:
 
 ## Hardware
 
-Qualquer placa ESP32 / ESP32-C3 / ESP32-S3 com Wi-Fi e **4 MB+ de flash**
+Qualquer placa ESP32 clássica ou ESP32-C3 com Wi-Fi e **4 MB de flash**
 (ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
-O kit da release e o instalador pelo navegador cobrem só ESP32
-clássica e ESP32-C3; a ESP32-S3 por enquanto é só compilando do código.
+ESP32-S3 **não é suportada** (nunca testada; sem ambiente de build).
 Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 É preciso um cabo USB **de dados** pra primeira gravação.
 
 ## Instalar sem compilar (kit da release)
 
-O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.0)
+O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.1)
 traz a imagem **factory** completa (bootloader +
 partições + firmware num arquivo só) e a `blocklist.bin` pronta com
 69.234 domínios (OISD small):
 
-- ESP32-C3 Super Mini: `XoAds-v1.1.0-ESP32-C3-factory.bin`
-- ESP32 clássica (DevKit): `XoAds-v1.1.0-ESP32-factory.bin`
+- ESP32-C3 Super Mini: `XoAds-v1.1.1-ESP32-C3-factory.bin`
+- ESP32 clássica (DevKit): `XoAds-v1.1.1-ESP32-factory.bin`
+
+⚠️ **Atualizando da v1.1.0:** a tabela de partições mudou, então a
+atualização exige regravar (instalador/USB) e apaga o Wi-Fi, a senha
+de administrador e a blocklist — exporte um backup antes, configure
+a plaquinha de novo e reenvie a blocklist.
 
 Gravação pelo navegador, sem instalar nada: abra o
 [Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
@@ -111,7 +171,7 @@ o BOOT, clique em **Connect** e escolha a porta da placa. Depois
 **Choose a file…** no arquivo factory da sua placa, confira
 **Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
 
-Os arquivos `firmware-*-v1.1.0.bin` (sem "factory") são só o aplicativo:
+Os arquivos `firmware-*-v1.1.1.bin` (sem "factory") são só o aplicativo:
 servem para OTA pelo painel, **não** para a primeira gravação.
 
 Depois da primeira configuração (abaixo), entre no painel
@@ -125,8 +185,9 @@ precisa hospedar arquivo nem rodar Python.
    **`XoAds-Setup`** (senha `xoads-setup`).
 2. Conecte nela e abra **http://192.168.4.1** (desligue os dados móveis
    se a página não abrir). Escolha seu Wi-Fi de 2,4 GHz, crie a senha de
-   administrador (8+ caracteres) e salve. Os campos opcionais de IP
-   fixo/gateway podem ficar vazios — reservar o IP no roteador
+   administrador (8+ caracteres) e salve. (Na v1.1.1 o SSID e as
+   senhas de Wi-Fi/administrador podem ter acento em UTF-8.) Os
+   campos opcionais de IP fixo/gateway podem ficar vazios — reservar o IP no roteador
    (próximo passo) é o caminho recomendado. Ela reinicia e entra na
    sua rede.
 3. Descubra o IP dela (lista de clientes do roteador, ou
@@ -192,8 +253,9 @@ Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
 
 ## Blocklist
 
-O firmware vem só com uma lista-semente embutida (75 domínios dos piores
-rastreadores) — a lista completa **não** vai dentro do firmware. O kit
+O firmware vem só com uma lista-semente enxugada dos piores
+rastreadores (na v1.1.1 Xiaomi/MIUI e Sentry não são mais bloqueados
+inteiros) — a lista completa **não** vai dentro do firmware. O kit
 traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
 pelo painel. Para gerar uma nova no PC:
 
@@ -202,16 +264,18 @@ python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
 ```
 
 A OISD small (~69 mil domínios) cabe nos slots A/B de uma flash de 4 MB
-(limite de 75 mil). Listas maiores (AdGuard DNS Filter ~207 mil, HaGeZi
+(limite de 72 mil). Listas maiores (AdGuard DNS Filter ~207 mil, HaGeZi
 Multi ~202 mil) estouram esse limite: o builder poda subdomínios
 redundantes e, se ainda passar, mantém os domínios mais gerais — mas uma
 lista curada do tamanho certo bloqueia melhor que uma gigante truncada.
-Numa placa de 8 MB, suba o `--max` e ajuste as partições. Envie o
-arquivo gerado pelo painel ou hospede onde a plaquinha consiga baixar
-(GitHub raw do seu fork, NAS, ou `python3 -m http.server` pra teste),
-cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
+O limite de 72 mil é **do firmware**: placa de 8 MB não aumenta.
+Envie o arquivo gerado pelo painel ou hospede numa **URL HTTPS
+pública com CA conhecida** (GitHub raw do seu fork funciona; `http://`
+e HTTPS com certificado próprio, ex. NAS, são **recusados** — use o
+upload pelo painel nesses casos), cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
 blocklist agora**. Com a URL salva, ela se atualiza sozinha uma vez por
-semana. Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
+semana (na v1.1.1, sem precisar de 6 horas contínuas ligada).
+Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
 lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
 > Nota de integridade: o download HTTPS valida o certificado TLS contra
@@ -223,14 +287,31 @@ lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
 Bilíngue (bandeiras 🇧🇷/🇺🇸, português por padrão): estatísticas,
 pausar/retomar (5/30 min), seletores de categoria, upstreams, DoH
-opcional com TLS validado, modo de bloqueio (IP nulo ou NXDOMAIN),
+opcional com TLS validado (fallback pra UDP comum se o DoH falhar —
+as consultas podem vazar em claro — ou "DoH estrito (sem
+fallback)"), modo de bloqueio (IP nulo ou NXDOMAIN),
 SafeSearch/YouTube restrito, interruptor anti-rebinding, listas
 permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
 `*.lab.lan=...`), consultas recentes (opt-in) com liberar em 1 clique,
-diagnóstico com autoteste, backup das configurações (JSON, sem senhas),
-aviso de versão nova, OTA, reiniciar e reset de fábrica. Segurar o botão **BOOT por 5 s** também reseta tudo. Se o Wi-Fi
-cair por mais de 60 s, ela reabre a rede `XoAds-Setup` pra você corrigir
-sem resetar.
+diagnóstico com autoteste, backup das configurações (JSON, sem
+senhas; a importação mostra um resumo e é validada com rigor — na
+v1.1.1 um backup/config antigo com upstream privado, URL com
+credencial ou fragmento, listas muito longas ou registro local
+público pode ser recusado, com mensagem indicando o campo a
+corrigir), aviso de
+versão nova (enxerga pré-releases), OTA, sair, troca de senha de
+administrador/Wi-Fi, reiniciar e reset de fábrica. Segurar o botão
+**BOOT por 5 s** (depois de 15 s ligada) também reseta tudo. Se o
+Wi-Fi cair, ela continua tentando pra sempre — roteador lento depois
+de apagão não deixa mais a casa sem DNS — e depois de ~45 s também
+reabre a rede `XoAds-Setup` pra você corrigir
+sem resetar (na v1.1.1 esse AP de recuperação fecha de novo após um
+timeout e reabre com um ciclo de energia ou pelo botão) — numa placa
+já configurada esse formulário de recuperação
+exige a senha de administrador atual, e o painel/API continuam travados
+até o login (a senha pública do AP não libera nada). Pausar (5/30 min)
+pausa tudo junto: bloqueio, categorias, SafeSearch e proteção contra
+rebinding.
 
 ## Perguntas frequentes
 
@@ -239,8 +320,10 @@ Não. O DNS só é usado ao abrir o jogo/fazer login; a partida em si não
 usa DNS, então ping e gameplay ficam intocados.
 
 **Downloads na Steam, Epic, Ubisoft?**
-Normais, em velocidade cheia. Os downloads vêm de CDNs que não estão na
-blocklist, e o DNS só entra no começo.
+Normais, em velocidade cheia — **com a categoria 🎮 Jogos desligada**.
+Ligou Jogos, Steam/Epic/Ubisoft/Riot são bloqueados de propósito. Os
+downloads vêm de CDNs que não estão na blocklist, e o DNS só entra no
+começo.
 
 **E se a plaquinha cair?**
 Se travar, o watchdog reinicia ela em ~30 s. Se ela ficar fora (queda de
@@ -250,6 +333,16 @@ secundário opcional (`9.9.9.9` ou `1.1.1.1`) no roteador mantém a casa
 online nesse caso, ao custo de alguns anúncios poderem vazar por ele no
 uso normal — veja [DNS primário x secundário](#dns-primário-x-secundário).
 De qualquer forma, use uma fonte USB decente.
+
+**Como atualizo da 1.1.0 pra 1.1.1?**
+Ainda não: a 1.1.1 não foi publicada e o instalador do site ainda
+grava a 1.1.0, então regravar agora não atualiza. Quando a 1.1.1
+sair, atualizar exige regravar pelo instalador/USB (OTA não move
+partição), e isso apaga o Wi-Fi, a senha de administrador e a
+blocklist — configure a plaquinha de novo e reenvie a blocklist
+depois. Exporte um backup das configurações antes; se a importação
+for recusada pela validação mais rígida da v1.1.1, a mensagem indica
+o campo a corrigir.
 
 **Precisa de um PC ligado o tempo todo?**
 Não. Só a plaquinha numa fonte USB, ~0,5 W.
@@ -261,13 +354,16 @@ Com [PlatformIO](https://platformio.org/install) instalado:
 ```bash
 pio run -e esp32dev -t upload      # ESP32 clássica (DevKit v1)
 pio run -e esp32-c3 -t upload      # ESP32-C3
-pio run -e esp32-s3 -t upload      # ESP32-S3
 pio device monitor                 # log serial (115200)
 ```
 
 Depois da primeira gravação, atualizações são pelo painel web (OTA):
-`pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`; envie esse
-arquivo em **Sistema → Atualizar firmware** no painel.
+`pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`;
+envie como está (a versão é lida de dentro da imagem — o OTA recusa
+downgrade e arquivo sem versão) e envie em **Sistema → Atualizar
+firmware**. O build falha se a imagem passar do slot OTA. A
+plataforma do PlatformIO é fixada (`espressif32@9.0.0`) pra build
+reproduzível; as duas placas compilam por padrão.
 
 Testes de host (parser DNS/hash/CRC, sem placa):
 

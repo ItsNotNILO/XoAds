@@ -29,10 +29,20 @@ inline uint64_t fnv1a64(const char* s, size_t len) {
 inline uint64_t fnv1a64(const char* s) { return fnv1a64(s, strlen(s)); }
 
 inline uint32_t crc32(const uint8_t* data, size_t len, uint32_t crc = 0xFFFFFFFFu) {
-  for (size_t i = 0; i < len; i++) {
-    crc ^= data[i];
-    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (~(crc & 1) + 1));
+  // Table-driven (built once): the bitwise loop cost ~0.2-0.4 s over a
+  // full blocklist validation at boot/update.
+  static uint32_t table[256];
+  static bool ready = false;
+  if (!ready) {
+    for (uint32_t i = 0; i < 256; i++) {
+      uint32_t c = i;
+      for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (~(c & 1) + 1));
+      table[i] = c;
+    }
+    ready = true;
   }
+  for (size_t i = 0; i < len; i++)
+    crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
   return crc;
 }
 inline uint32_t crc32Finish(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }
@@ -45,15 +55,28 @@ inline bool normalizeDomain(const char* in, char* out, size_t outSize) {
   if (in[0] == '*' && in[1] == '.') in += 2;
   size_t n = 0;
   bool dot = false, labelStart = true;
-  for (; *in && n < outSize - 1; in++) {
+  size_t labelLen = 0;
+  for (; *in; in++) {
+    if (n >= outSize - 1) {
+      // Never silently truncate: leftover non-space content is an error.
+      const char* rest = in;
+      while (*rest == ' ' || *rest == '\t' || *rest == '\r' || *rest == '\n') rest++;
+      if (*rest) return false;
+      break;
+    }
     char c = *in;
     if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '#' || c == '/' ||
         c == '^' || c == '$' || c == ':' || c == ',') break;
     c = (char)tolower((unsigned char)c);
     bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
     if (!ok) return false;
-    if (c == '.') { if (labelStart) return false; dot = true; labelStart = true; }
-    else labelStart = false;
+    if (c == '.') {
+      if (labelStart || (n && out[n - 1] == '-')) return false;
+      dot = true; labelStart = true; labelLen = 0;
+    } else {
+      if (labelStart && c == '-') return false;
+      labelStart = false; if (++labelLen > 63) return false;
+    }
     out[n++] = c;
   }
   while (n && out[n - 1] == '.') n--;  // FQDN trailing dot is fine
@@ -78,7 +101,11 @@ inline bool suffixMatch(const char* domain, const char* entry) {
 
 // Parse a (possibly compressed) DNS name at `offset` into dotted form.
 // Returns offset just past the name in the original packet, or -1 on error.
-inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+// Strict on purpose: labels may only contain [a-z0-9_-]. A raw NUL, dot or
+// control byte inside a label previously truncated C-string handling and
+// let a LAN client poison the cache under a different name than the one
+// the upstream resolved. Compression pointers must point backwards.
+inline int parseNameMode(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize, bool preserveCase) {
   size_t pos = offset, outLen = 0;
   int next = -1, jumps = 0;
   if (outSize) out[0] = 0;
@@ -88,21 +115,38 @@ inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, s
     if (l == 0) { if (next < 0) next = (int)pos + 1; break; }
     if ((l & 0xC0) == 0xC0) {
       if (pos + 1 >= len || ++jumps > 8) return -1;
+      size_t target = ((l & 0x3F) << 8) | pkt[pos + 1];
+      if (target >= pos) return -1;  // pointers only to prior names
       if (next < 0) next = (int)pos + 2;
-      pos = ((l & 0x3F) << 8) | pkt[pos + 1];
+      pos = target;
       continue;
     }
     if (l & 0xC0) return -1;
     pos++;
-    if (pos + l > len || outLen + l + 2 > outSize) return -1;
+    if (pos + l > len || outLen + l + 2 > outSize || outLen + l > 253) return -1;
     if (outLen) out[outLen++] = '.';
-    for (uint8_t i = 0; i < l; i++) out[outLen++] = (char)tolower(pkt[pos + i]);
+    for (uint8_t i = 0; i < l; i++) {
+      char raw = (char)pkt[pos + i];
+      char c = preserveCase ? raw : (char)tolower((unsigned char)raw);
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_';
+      if (!ok) return -1;
+      out[outLen++] = c;
+    }
     out[outLen] = 0;
     pos += l;
   }
   return next;
 }
 
+inline int parseName(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+  return parseNameMode(pkt, len, offset, out, outSize, false);
+}
+// Original-case variant: 0x20 case randomization must be preserved when
+// deciding whether two queries are truly identical (coalescing).
+inline int parseNameCase(const uint8_t* pkt, size_t len, size_t offset, char* out, size_t outSize) {
+  return parseNameMode(pkt, len, offset, out, outSize, true);
+}
 inline int skipName(const uint8_t* pkt, size_t len, size_t offset) {
   char tmp[256];
   return parseName(pkt, len, offset, tmp, sizeof(tmp));
@@ -116,6 +160,13 @@ inline size_t encodeName(const char* name, uint8_t* out, size_t outSize) {
     const char* dot = strchr(p, '.');
     size_t l = dot ? (size_t)(dot - p) : strlen(p);
     if (l == 0 || l > 63 || pos + l + 2 > outSize) return 0;
+    if (p[0] == '-' || p[l - 1] == '-') return 0;
+    for (size_t i = 0; i < l; i++) {
+      char c = p[i];
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '-' || c == '_';
+      if (!ok) return 0;
+    }
     out[pos++] = (uint8_t)l;
     memcpy(out + pos, p, l);
     pos += l;
