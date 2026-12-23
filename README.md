@@ -12,10 +12,16 @@ default, DNS-over-HTTPS optional).
 
 Written from scratch.
 
-> ⚠️ **Status: not yet tested on real hardware.** The firmware compiles for
-> ESP32 classic and ESP32-C3 and the host tests pass, but the first
-> real-board test is still pending. Treat **v1.1.2** as a pre-release
-> until that test happens.
+> 🛑 **Installer suspended — do not flash v1.1.1 or v1.1.2** (critical
+> bug: the panel and first-setup screen never load).
+>
+> **Status as of Dec 23, 2026:** the fix passed its first
+> real-hardware test (ESP32-C3 Super Mini): the initial setup
+> screen and the panel both loaded — exactly what was broken. The
+> full test isn't finished yet (blocklist upload and actual
+> blocking still to validate), so the installer remains suspended
+> and there is still no installable version. The classic ESP32
+> builds, but has not been tested on real hardware yet.
 >
 > **Upgrading:** v1.1.1 → v1.1.2 is a normal OTA update from the
 > panel. From v1.1.0 or older, reflashing via the installer/USB is
@@ -147,7 +153,8 @@ Other honest limitations:
 ## Hardware
 
 Any ESP32 classic or ESP32-C3 board with Wi-Fi and **4 MB flash**
-(ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works).
+(ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works,
+but has not been tested on real hardware yet).
 ESP32-S3 is **not supported** (never tested; no build env).
 Not supported: ESP8266, ESP32-H2 (no Wi-Fi), 2 MB modules.
 You need a USB **data** cable for the first flash.

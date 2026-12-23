@@ -10,10 +10,16 @@ por padrão, DNS-over-HTTPS opcional).
 
 Escrito do zero.
 
-> ⚠️ **Status: ainda não testado em placa de verdade.** O firmware
-> compila para ESP32 clássica e ESP32-C3 e os testes de host passam, mas
-> o primeiro teste em hardware real ainda está pendente. Trate a
-> **v1.1.2** como pré-release até esse teste acontecer.
+> 🛑 **Instalador suspenso — não grave a v1.1.1 nem a v1.1.2** (bug
+> crítico: painel e tela de configuração inicial nunca carregam).
+>
+> **Status em 23/12/2026:** a correção passou no primeiro teste em
+> placa real (ESP32-C3 Super Mini): a tela de configuração inicial
+> e o painel abriram, que era exatamente o que estava quebrado. O
+> teste completo ainda não terminou — falta carregar a lista de
+> bloqueio e validar o bloqueio na prática — por isso o instalador
+> continua suspenso e não há versão para instalar ainda. A ESP32
+> clássica compila, mas ainda não foi testada em placa real.
 >
 > **Atualizando:** da v1.1.1 pra v1.1.2 é OTA normal pelo painel.
 > Da v1.1.0 ou anterior, a tabela de partições mudou e exige regravar
@@ -150,7 +156,8 @@ Outras limitações honestas:
 ## Hardware
 
 Qualquer placa ESP32 clássica ou ESP32-C3 com Wi-Fi e **4 MB de flash**
-(ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
+(ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve,
+mas ainda não foi testada em placa real).
 ESP32-S3 **não é suportada** (nunca testada; sem ambiente de build).
 Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 É preciso um cabo USB **de dados** pra primeira gravação.
