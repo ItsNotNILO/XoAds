@@ -313,15 +313,13 @@ SafeSearch and rebinding protection.
 
 ## FAQ
 
-**Will it hurt my ping in League of Legends or other games?**
-No. DNS is only used when opening the game/logging in; the match itself
-doesn't use DNS, so ping and gameplay are untouched.
-
-**Steam, Epic, Ubisoft downloads?**
-Normal, full speed — **with the 🎮 Games category off**. Turn Games on
-and Steam/Epic/Ubisoft/Riot are blocked on purpose. Downloads come
-from CDNs that aren't on the blocklist, and DNS is only involved at
-the start.
+**Will it affect online games or downloads?**
+No. Xô Ads only answers what a site's address is — it doesn't carry
+your traffic. Ping, gameplay and download speed are untouched. DNS
+only comes in when opening the game and logging in. The only
+exception: if you turn on the 🎮 **Games** category in the panel, it
+blocks platforms and online games on purpose — that's for people who
+want to lock games down on the network, not a side effect.
 
 **What if the board goes down?**
 The watchdog reboots it within ~30 s if it hangs. If it stays down

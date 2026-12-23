@@ -322,15 +322,13 @@ rebinding.
 
 ## Perguntas frequentes
 
-**Atrapalha o ping no League of Legends ou em outros jogos?**
-Não. O DNS só é usado ao abrir o jogo/fazer login; a partida em si não
-usa DNS, então ping e gameplay ficam intocados.
-
-**Downloads na Steam, Epic, Ubisoft?**
-Normais, em velocidade cheia — **com a categoria 🎮 Jogos desligada**.
-Ligou Jogos, Steam/Epic/Ubisoft/Riot são bloqueados de propósito. Os
-downloads vêm de CDNs que não estão na blocklist, e o DNS só entra no
-começo.
+**Atrapalha jogos online ou downloads?**
+Não. O Xô Ads só responde qual é o endereço dos sites — ele não carrega
+teu tráfego. Ping, partida e velocidade de download ficam intocados. O
+DNS só entra na abertura do jogo e no login. Única exceção: se você
+ligar a categoria 🎮 **Jogos** no painel, ela bloqueia plataformas e
+jogos online de propósito — é pra quem quer travar jogo na rede, não um
+efeito colateral.
 
 **E se a plaquinha cair?**
 Se travar, o watchdog reinicia ela em ~30 s. Se ela ficar fora (queda de

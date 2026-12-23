@@ -182,8 +182,7 @@ footer a{color:var(--txt)}
 
 <section id="faq">
   <h2 data-i18n-html="faq_t">Perguntas frequentes</h2>
-  <details><summary data-i18n-html="q1">Afeta o ping em jogos (LoL etc.)?</summary><p data-i18n-html="a1">A partida em si não usa DNS — DNS entra ao abrir o jogo, fazer login e resolver nomes. Então o ping dentro da partida não deveria mudar por causa da plaquinha; se o Wi-Fi dela estiver com sinal ruim ou ela estiver sobrecarregada, abrir site/login pode ficar lento, o que é outra coisa.</p></details>
-  <details><summary data-i18n-html="q2">Steam, Epic e Ubisoft funcionam?</summary><p data-i18n-html="a2">Com a categoria Jogos desligada, o esperado é funcionar normalmente, inclusive download — os arquivos vêm de CDNs que não estão na lista padrão. Com Jogos ligada, Steam/Epic/Ubisoft/Riot são barrados de propósito. O mesmo vale pra categoria Social com WhatsApp, Telegram e Discord.</p></details>
+  <details><summary data-i18n-html="q1">Atrapalha jogos online ou downloads?</summary><p data-i18n-html="a1">Não. O Xô Ads só responde qual é o endereço dos sites — ele não carrega teu tráfego. Ping, partida e velocidade de download ficam intocados. O DNS só entra na abertura do jogo e no login. Única exceção: se você ligar a categoria 🎮 <b>Jogos</b> no painel, ela bloqueia plataformas e jogos online de propósito — é pra quem quer travar jogo na rede, não um efeito colateral.</p></details>
   <details><summary data-i18n-html="q3">E se a plaquinha cair?</summary><p data-i18n-html="a3">Se travar, o watchdog tende a reiniciar ela em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja o passo 3.</p></details>
   <details><summary data-i18n-html="q4">Precisa deixar um PC ligado?</summary><p data-i18n-html="a4">Não: só a plaquinha numa fonte USB, com consumo esperado em torno de 0,5 W (ainda não medido em placa real). O PC só entra na primeira gravação e, se quiser, pra baixar a blocklist do kit.</p></details>
   <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Ainda não — e foi a falta desse teste que deixou o bug do painel passar: as v1.1.1/v1.1.2 compilam e passam nos testes de host, mas o painel/setup nunca carrega nelas. O instalador está suspenso até a correção r11.2 passar no teste em placa real, começando por setup e painel.</p></details>
@@ -296,10 +295,8 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "hash_classic": "Classic ESP32",
 "hash_dl": "Download SHA256SUMS.txt",
 "faq_t": "Frequently asked questions",
-"q1": "Does it affect ping in games (LoL etc.)?",
-"a1": "The match itself doesn't use DNS — DNS comes in when opening the game, logging in and resolving names. So in-match ping shouldn't change because of the board; if its Wi-Fi signal is poor or it's overloaded, opening sites/logging in can get slow, which is a different thing.",
-"q2": "Do Steam, Epic and Ubisoft still work?",
-"a2": "With the Games category off, they should work normally, downloads included — files come from CDNs that aren't on the default list. With Games on, Steam/Epic/Ubisoft/Riot are blocked on purpose. Same for the Social category with WhatsApp, Telegram and Discord.",
+"q1": "Will it affect online games or downloads?",
+"a1": "No. Xô Ads only answers what a site's address is — it doesn't carry your traffic. Ping, gameplay and download speed are untouched. DNS only comes in when opening the game and logging in. The only exception: if you turn on the 🎮 <b>Games</b> category in the panel, it blocks platforms and online games on purpose — that's for people who want to lock games down on the network, not a side effect.",
 "q3": "What if the board goes down?",
 "a3": "If it hangs, the watchdog tends to restart it within ~30 s. If it stays down (power, unplugged) and it's the only DNS, the house looks offline. An optional secondary DNS in the router (9.9.9.9 or 1.1.1.1) keeps the house online in that case — at the cost of some ads possibly leaking through it during normal use. See step 3.",
 "q4": "Do I need a PC running all the time?",
