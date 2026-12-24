@@ -12,23 +12,20 @@ default, DNS-over-HTTPS optional).
 
 Written from scratch.
 
-> 🛑 **Installer suspended — do not flash v1.1.1 or v1.1.2** (critical
-> bug: the panel and first-setup screen never load).
->
-> **Status as of Dec 23, 2026:** the fix passed its first
-> real-hardware test (ESP32-C3 Super Mini): the initial setup
-> screen and the panel both loaded — exactly what was broken. The
-> full test isn't finished yet (blocklist upload and actual
-> blocking still to validate), so the installer remains suspended
-> and there is still no installable version. The classic ESP32
-> builds, but has not been tested on real hardware yet.
->
-> **Upgrading:** v1.1.1 → v1.1.2 is a normal OTA update from the
-> panel. From v1.1.0 or older, reflashing via the installer/USB is
-> required (partition change; OTA cannot move partitions), and that
-> reflash **erases the Wi-Fi settings, the admin password and the
-> blocklist**: export a backup first, set the board up again and
-> re-upload the blocklist afterwards.
+> ⚠️ **v1.1.3 (r14) pre-release — installer relit on 2026-12-24 for
+> the from-zero browser-install test; do not flash v1.1.1 or v1.1.2.**
+> In those versions the panel/setup never loads (critical
+> `availableForWrite()` always-zero bug). On Dec 23, 2026 the
+> real-board smoke (ESP32-C3 Super Mini) passed setup/panel/login,
+> the 69,703-domain list, blocking, categories, SafeSearch and OTA;
+> the post-smoke fixes (r12–r14) were audited, but r14 has not been
+> board-retested yet and the classic ESP32 has never been
+> hardware-tested. There is no v1.1.3 release/tag yet. Install from
+> the site: https://itsnotnilo.github.io/XoAds/ — the default list
+> downloads by itself from
+> https://itsnotnilo.github.io/XoAds/blocklist.bin (phone-home
+> disclosed; clear the URL in the panel to opt out). Already flashed
+> v1.1.1/v1.1.2? Recovery is reflashing from the site/USB.
 >
 > **v1.1.2** fixes findings from an independent external audit: exact
 > Origin/Referer host validation on the setup form (lookalike domains
@@ -36,37 +33,128 @@ Written from scratch.
 > never forwarding bytes beyond the declared Content-Length, and test
 > build warnings (host tests now run with warnings as errors).
 >
-> 🌐 **Website / browser installer:** https://itsnotnilo.github.io/XoAds/
+> **v1.1.3 (local candidate, not published yet)** fixes a second
+> external audit: panel uploads (OTA/blocklist) are written directly
+> by the HTTP proxy instead of streaming into the loopback web server
+> (which deadlocked on the shared thread), the pause deadline clears
+> on expiry (millis() wrap could silently disable protection after
+> ~24.8 days), SafeSearch answers carry CNAME + address, the board's
+> own DNS is pinned without freezing its DHCP lease, and cache/DoH/
+> TCP/update-banner/failover edge cases are hardened. Nested DNS
+> polling now uses separate buffers per level, and the automatic
+> blocklist download no longer overlaps a manual upload. Config is
+> dual-written (XCFG1 copy readable by v1.1.2 + XCFG2 with CRC), so
+> rollback/downgrade never resurrects a virgin board with an open
+> setup AP; OTA rollback is genuinely armed (verifyRollbackLater),
+> with the app marking itself valid only after a healthy minute.
+> HTTPS fetches (DoH/blocklist/update banner) run on a manual client
+> with per-phase stall caps and chunked decoding, so a server
+> that stops progressing stalls each phase by at most its cap
+> (slow-but-progressing writes reset the stall window; hardware
+> test pending; no hard wall-clock guarantee is claimed).
+> A later review round (r6, still unpublished) hardened the same
+> candidate further: long downloads run in a worker task with
+> per-phase connect/handshake/write caps and a persisted failure
+> backoff (a blackholed host can no longer panic-loop the board),
+> config healing never overwrites a rollback edit, TLD-hijacking
+> local records (`*.com=...`) are refused, the pending reserve
+> cannot be consumed by rotating spoofed IPs, oversized upstream
+> answers get an immediate TC, two upstream SERVFAILs answer at
+> once, the panel sends anti-framing headers, and an image that
+> boots without Wi-Fi marks itself valid after 5 healthy minutes
+> instead of rolling back on the next reboot. A later short round
+> (r7, still unpublished) removed name resolution from the DoH
+> query path entirely (background-resolved endpoint, invalidated
+> on connect/handshake failure, 1.5 s inline stall budget), made long
+> downloads abandonable instead of freezing the panel forever,
+> added encrypted-DNS canary NXDOMAINs (below), and strips
+> Authorization on redirect port changes in the list builder. A
+> short round (r8, still unpublished) sets the TLS write
+> stall timeout the budget always assumed, makes the DoH
+> endpoint pre-refresh respect the failure backoff, invalidates
+> the cached endpoint on handshake failure too, and serves the
+> `resolver.arpa` DDR zone locally (below). A further short round
+> (r9, still unpublished) partitions the DNS cache and query
+> coalescing on RD as well as CD/DO and makes SafeSearch DoH
+> contention per-call instead of process-global. A short round
+> after that (r10, still unpublished) re-budgets the HTTPS
+> handshake cap after connect from the time actually remaining
+> (a fast connect no longer punishes a slow handshake, and an
+> exhausted budget does not invalidate the cached DoH endpoint),
+> caches the SafeSearch negative when a contended DoH and its
+> TCP fallback both fail, and hardens the host-test/gzip tools.
+> A short round after that (r10.1, still unpublished) keeps the
+> SafeSearch plain-TCP fallback when DoH is off even if a residual
+> strict flag is set (strict only suppresses TCP with DoH actually
+> on), pins the HTTPS phase-cap scaling at its thresholds, and
+> rewrites the board-smoke checklist as pre-condition/action/
+> expected -- including that during a worker download DNS keeps
+> being served while the panel waits (bounded by deadline +
+> grace), not that the panel answers throughout. A further
+> round (r11, still unpublished) fixes a critical proxy bug an
+> external audit found in the candidate -- the response relay
+> gated on availableForWrite(), which this core's NetworkClient
+> always returns as 0, so panel/login/setup never received a
+> response; the same line is in the published v1.1.1/v1.1.2, so
+> their panel/setup is broken the same way. The relay now sends
+> non-blocking with backpressure, large pages are written in
+> slices that drain the proxy between them, a query nested
+> while another waits on DoH is deferred (UDP) or SERVFAILed
+> (TCP) instead of leaking to plaintext upstream in non-strict
+> mode, and a too-big chunked DoH answer keeps its TC signal.
+>
+> **Candidate status:** the text below describes v1.1.3 (r14),
+> a **pre-release installable from the site since 2026-12-24,
+> with no release/tag yet**; the Dec 23, 2026 smoke passed the
+> core on real hardware (ESP32-C3 Super Mini), but the r12–r14
+> fixes are not board-retested yet and the from-zero
+> browser-install test is in progress. **v1.1.1/v1.1.2 must not be
+> flashed** (critical panel/setup bug above).
+>
+> 🌐 **Website (installer, pre-release):** https://itsnotnilo.github.io/XoAds/
 
 ## What it does better
 
 - **Web OTA updates** with dual A/B partitions — no USB cable needed
   after the first flash. OTA requires login + CSRF header, refuses
   downgrades and invalid images, and a panic-looping image rolls back
-  (the app only marks itself valid after a healthy minute). There is
+  (the app marks itself valid after 60 healthy seconds with Wi-Fi
+  up, or after 5 healthy minutes without Wi-Fi — e.g. the router is
+  off after an OTA — so a good image is not rolled back on the next
+  reboot; power-cycle inside that window to force a rollback of a
+  Wi-Fi-broken image, or fix it via the recovery AP). There is
   no cryptographic signature: whoever holds the admin password can
   install firmware, so protect that password. **v1.1.1 note:** the
-  partition table changed (dead coredump space moved into the app
-  slots, because the C3 image had outgrown its slot), so upgrading to
-  1.1.1 requires **one reflash via the browser installer/USB** — OTA
-  cannot move partitions. That reflash **erases the Wi-Fi settings,
-  the admin password and the blocklist**, so plan to set the board up
-  again and re-upload the blocklist afterwards (export a settings
-  backup beforehand if you want one — it contains no passwords).
-  From 1.1.1 onwards, updates are normal OTA again.
+  partition table changed in v1.1.1 (dead coredump space moved into
+  the app slots, because the C3 image had outgrown its slot), so
+  crossing that boundary requires **one USB reflash** — OTA cannot
+  move partitions — and that reflash **erases the Wi-Fi settings,
+  the admin password and the blocklist** (export a settings backup
+  beforehand if you want one — it contains no passwords). Do not
+  flash v1.1.1/v1.1.2 themselves (critical panel bug above);
+  v1.1.0-or-older boards reflash to v1.1.3 from the site.
 - **Blocklist with A/B slots**: the binary list is validated (magic +
   CRC32 + sort order) before activation, so a power cut mid-update never
   corrupts the active list. The new list is written into the inactive
   slot (never a third temp copy), and the old slot is deleted after the
-  flip, so repeated updates always fit the flash. Optional weekly
-  auto-update from a URL (in v1.1.1 it no longer needs 6 hours of
-  continuous uptime to run, so short power cycles don't starve it).
+  flip, so repeated updates always fit the flash. On first setup
+  the board downloads the full list by itself from the default
+  URL (`https://itsnotnilo.github.io/XoAds/blocklist.bin`,
+  published with the tested release) once Wi-Fi and the clock are
+  up -- no manual upload in the path; until it lands only the
+  seed list blocks and the panel says so. **That is a phone-home
+  by default** (HTTPS to GitHub Pages on first setup, then
+  weekly over download-sourced lists only; a manually uploaded
+  list is never silently replaced). Clear the **Blocklist URL**
+  in the panel to opt out permanently. Repeated failures back
+  off with a persisted delay (first list: 5 min doubling to 1 h;
+  weekly: 1 h to 24 h) that rebooting does not reset.
 - **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
 - **Cache** of 32 full responses with TTL aging and negative caching;
-  32 concurrent queries in flight (max 8 per client, identical queries
-  coalesced), secondary-upstream retry after 900 ms
+  32 concurrent queries in flight (per-client cap 12-16 by
+  history/load, measured on hardware; identical queries coalesced), secondary-upstream retry after 900 ms
   and SERVFAIL at 2.8 s, so clients never hang.
 - **Category switches** (all off by default): 🔞 adult, 🎰 gambling
   (including Brazilian betting sites), 📱 social networks, 🎬 streaming,
@@ -89,8 +177,11 @@ Written from scratch.
   are blocked, including SVCB/HTTPS hints; only exact-name local
   records and exact allowlist entries are exempt). Sessions expire,
   there is a logout button, and admin/Wi-Fi passwords can be changed
-  in the panel. In v1.1.1, SSIDs and Wi-Fi/admin passwords with UTF-8
-  accents (e.g. `ç`, `ã`, `é`) work. A virgin board exposes **only the setup form** (API,
+  in the panel. SSIDs and Wi-Fi/admin passwords with UTF-8
+  accents (e.g. `ç`, `ã`, `é`) work. Every panel/API response
+  carries anti-framing headers (`X-Frame-Options: DENY`,
+  CSP `frame-ancestors 'none'`), so the panel cannot be embedded
+  in a frame. A virgin board exposes **only the setup form** (API,
   OTA and reset stay locked until the admin password exists, and the
   setup AP closes after 30 min). The panel is plain **HTTP on your
   LAN** — passwords travel in clear text locally, so never
@@ -103,13 +194,31 @@ Written from scratch.
   to the board. DNS/panel only serve your own subnet (plus the setup
   AP subnet), not all of RFC1918. Local records only accept internal
   names (`.lan`, `.local`, single-label, ...): a public name pointing
-  at a LAN address is refused, including via backup import.
-- **DNS-over-HTTPS (optional; v1.1.1 behavior)**: if DoH fails,
+  at a LAN address is refused, including via backup import, and so
+  is a TLD/suffix-hijacking wildcard (`*.com=...`, `*.lan=...`) —
+  use `*.lab.lan=...` or an exact name like `nas.lan=...`.
+- **DNS-over-HTTPS (optional)**: if DoH fails,
   queries fall back to plain UDP so the house stays online — but that
   fallback is **not encrypted**, so queries can leak in clear text.
+  Mere contention does not leak (v1.1.3 candidate): a query that
+  arrives while another waits on DoH is queued briefly (UDP) or
+  answered SERVFAIL for retry (TCP), in both modes.
   If privacy matters more than availability, enable **"Strict DoH
   (no fallback)"** in the panel: then a DoH failure does not fall
-  back to plain UDP.
+  back to plain UDP. **Bootstrap (v1.1.3 candidate):** the DoH
+  host name (e.g. `dns.quad9.net`) is resolved with plain DNS
+  through the configured upstreams (the board's own DNS is pinned
+  to them) by a background task, cached for 10 minutes, refreshed
+  before expiry (respecting a 30 s failure backoff) and
+  invalidated if connecting to it or handshaking with it fails;
+  the board then connects by IP with the host name kept for
+  SNI/certificate validation. That provider host name — and, for
+  the other HTTPS fetches, the blocklist host and
+  `api.github.com` — is therefore visible in clear text to the
+  upstream; your queries themselves go inside TLS. An IP-literal
+  DoH URL needs no bootstrap lookup. Until the first background
+  resolution completes, strict mode answers SERVFAIL and
+  non-strict mode falls back to UDP.
 - **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
   "allow this domain" from recent queries, diagnostics with self-test
   (Wi-Fi signal, upstream latency, heap, last list update), settings
@@ -137,11 +246,34 @@ Other honest limitations:
 
 - Apps with built-in encrypted DNS (embedded DoH, Android "Private DNS")
   **bypass** the filter. Turn Private DNS off on devices, or block it at
-  the router.
+  the router. The v1.1.3 candidate answers the standard canary
+  names (`mask.icloud.com`, `mask-h2.icloud.com`,
+  `use-application-dns.net` — the Firefox DoH canary) with
+  NXDOMAIN whenever its filtering DNS answers — paused or
+  protection off included, any qtype, class IN only (other
+  classes get REFUSED) — so Apple Private Relay and Firefox DoH
+  get the signal not to bypass; that signaling does not stop a
+  hard-coded encrypted resolver. The setup/recovery captive AP
+  is not the filtering DNS: clients joined to it get the captive
+  wildcard answer instead, canaries included. The candidate also
+  serves the `resolver.arpa` zone locally (RFC 9462 DDR): it
+  designates no encrypted resolver, so `resolver.arpa` and
+  `_dns.resolver.arpa` get NODATA and other names under the
+  zone get NXDOMAIN,
+  instead of leaking upstream.
 - **No DNS over IPv6 in this version.** On a dual-stack network that
-  advertises an IPv6 DNS server (RDNSS), devices can bypass the filter
-  silently. Disable IPv6 DNS advertisement in the router (or IPv6
-  entirely on the LAN) so devices use the IPv4 DNS you configured.
+  advertises an IPv6 DNS server (RDNSS/DHCPv6), devices can bypass
+  the filter silently — this is a known bypass, not a bug you can
+  toggle away on the board. Mitigate at the router, in order of
+  preference: (1) turn off the IPv6 DNS advertisement (RDNSS /
+  DHCPv6 DNS option) while keeping IPv6 itself, so devices learn
+  only the IPv4 DNS (the board); (2) if the router cannot separate
+  them, disable IPv6 on the LAN entirely; (3) if you must keep an
+  IPv6 DNS, point it at a filtering resolver you control — the
+  board cannot answer on IPv6. Check afterwards on a device that
+  its DNS server list contains only the board's IPv4 address; if
+  an IPv6 DNS server is still listed, part of the traffic is
+  bypassing the filter.
 - If the board powers off or hangs and it is the **only** DNS configured,
   the house loses name resolution ("no internet") until it comes back.
   The watchdog reboots it within ~30 s if something hangs, and you can
@@ -153,41 +285,23 @@ Other honest limitations:
 ## Hardware
 
 Any ESP32 classic or ESP32-C3 board with Wi-Fi and **4 MB flash**
-(ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works,
-but has not been tested on real hardware yet).
+(ESP32-C3 Super Mini recommended; classic ESP32 DevKit also works).
 ESP32-S3 is **not supported** (never tested; no build env).
 Not supported: ESP8266, ESP32-H2 (no Wi-Fi), 2 MB modules.
 You need a USB **data** cable for the first flash.
 
-## Install without compiling (release kit)
+## Install without compiling (pre-release)
 
-The [release kit](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2)
-ships a complete **factory** image (bootloader +
-partitions + firmware in one file) and a ready `blocklist.bin` with
-69,234 domains (OISD small):
-
-- ESP32-C3 Super Mini: `XoAds-v1.1.2-ESP32-C3-factory.bin`
-- Classic ESP32 (DevKit): `XoAds-v1.1.2-ESP32-factory.bin`
-
-⚠️ **Upgrading from v1.1.0:** the partition table changed, so this
-upgrade requires reflashing (installer/USB) and erases the Wi-Fi
-settings, the admin password and the blocklist — export a backup
-first, set the board up again and re-upload the blocklist.
-
-Flash from the browser, nothing to install: open the
-[Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
-in **Chrome or Edge** on a PC (Web Serial; don't count on Brave), plug the
-board in with a USB **data** cable, hold **BOOT**, tap **RST/EN**, release
-BOOT, click **Connect** and pick the board's port. Then **Choose a file…**
-with your board's factory image, confirm **Offset 0x0**, and click
-**Program**. When it finishes, tap RST/EN.
-
-The `firmware-*-v1.1.2.bin` files (without "factory") are the app only:
-they are for OTA updates from the panel, **not** for the first flash.
-
-After the first setup (below), open the panel at `http://xoads.local`,
-go to **Settings → Ready blocklist**, pick the kit's `blocklist.bin` and
-click **Upload blocklist from PC**. No file hosting or Python needed.
+⚠️ **v1.1.3 (r14) pre-release in its from-zero test.** Open
+https://itsnotnilo.github.io/XoAds/ in Chrome/Edge on a computer,
+plug the board in with a USB data cable and click "Install from
+your browser". The Dec 23, 2026 smoke passed
+setup/panel/blocking/OTA on an ESP32-C3 Super Mini, but the
+post-smoke fixes have not been board-retested yet and the classic
+board has never been hardware-tested — treat it as a pre-release.
+**Do not flash v1.1.1/v1.1.2** (critical panel bug). Already
+flashed one? Reflash from the site/USB; OTA cannot help, because
+the panel never loads.
 
 ## First setup
 
@@ -195,7 +309,7 @@ click **Upload blocklist from PC**. No file hosting or Python needed.
    **`XoAds-Setup`** (password `xoads-setup`).
 2. Join it and open **http://192.168.4.1** (turn mobile data off if the
    page doesn't load). Pick your 2.4 GHz Wi-Fi, create the admin
-   password (8+ characters), and save. (In v1.1.1 the SSID and the
+   password (8+ characters), and save. (The SSID and the
    Wi-Fi/admin passwords may contain UTF-8 accents.) The optional
    static-IP/gateway fields can stay empty — reserving the IP in the router (next step)
    is the recommended path. The board reboots and joins your network.
@@ -261,10 +375,22 @@ Quick test: `nslookup doubleclick.net <board-IP>` should answer
 ## Blocklist
 
 The firmware ships with only a small, trimmed seed list of the worst
-trackers (in v1.1.1 Xiaomi/MIUI and Sentry are no longer blocked
-wholesale) — the full list does **not** live inside the firmware. The kit
-includes a ready `blocklist.bin` (OISD small, 69,234 domains) to upload
-from the panel. To build a fresh one on a PC:
+trackers (Xiaomi/MIUI and Sentry are not blocked
+wholesale) — the full list does **not** live inside the firmware.
+The seed is **always active**, even after the full list loads: a
+seedless list file cannot silently turn built-in protection off;
+only the panel allowlist (or pause) excepts a seed domain.
+For CNAME-cloaked aliases the allowlist exception is exact-name
+only (anti-cloaking): allow the alias target itself, not its parent. On first setup the
+board downloads the full list (OISD small, ~69.7k domains) by
+itself from the default URL
+`https://itsnotnilo.github.io/XoAds/blocklist.bin` -- a
+**phone-home by default**: HTTPS to GitHub Pages on first setup
+and weekly after (only over a list that came from a download; a
+manually uploaded list is never silently replaced). Clear the
+**Blocklist URL** in the panel to turn it off permanently and
+use manual upload only. That file has been published on the site
+since 2026-12-24 (69,703 domains, seed verified). To build a fresh one on a PC:
 
 ```bash
 python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
@@ -281,8 +407,9 @@ GitHub file from your fork works; plain `http://` and self-signed
 HTTPS, e.g. a NAS certificate, are **refused** — use the panel upload
 for those), paste the URL in the
 panel (**Blocklist URL**) and click **Update blocklist now**. With the
-URL saved, it auto-updates once a week (in v1.1.1, without needing
-6 hours of continuous uptime). The builder accepts hosts,
+URL saved, a download-sourced list auto-updates once a week (without needing
+6 hours of continuous uptime; repeated failures back off with a
+persisted growing delay that rebooting does not reset). The builder accepts hosts,
 AdGuard (`||domain^`) and plain domain lists; `--allow domain` excludes
 false positives.
 
@@ -301,7 +428,7 @@ YouTube, anti-rebinding toggle, always-allow / always-block lists,
 local records (`nas.lan=192.168.1.10`, `*.lab.lan=...`), recent
 queries (opt-in) with one-click allow, diagnostics + self-test,
 settings backup (JSON, no passwords; import shows a summary and is
-strictly validated — in v1.1.1 an old backup/config with a private
+strictly validated — an old backup/config with a private
 upstream, a URL containing credentials or a fragment, over-long
 lists, or a public local record may be rejected, with a message
 naming the field to fix), new-version banner (sees pre-releases), OTA,
@@ -310,7 +437,7 @@ Holding **BOOT for 5 s** (after 15 s uptime) also resets everything.
 If Wi-Fi drops, the board keeps retrying forever — a slow router
 after a power cut no longer strands the house — and after ~45 s it
 also reopens the `XoAds-Setup` network so you
-can fix it without a reset (in v1.1.1 that recovery AP closes again
+can fix it without a reset (that recovery AP closes again
 after a timeout and can be reopened with a power cycle or the
 button) — on an already-configured board that
 recovery form requires the current admin password, and the panel/API
@@ -339,13 +466,15 @@ through it during normal use — see
 a decent USB power supply.
 
 **How do I upgrade?**
-From 1.1.1 to 1.1.2: normal OTA from the panel, keeping everything.
-From 1.1.0 or older: reflash via the installer/USB (OTA cannot move
-partitions), which erases the Wi-Fi settings, the admin password and
-the blocklist — export a settings backup first, set the board up
-again and re-upload the blocklist afterwards. If importing the
-backup is refused under the stricter validation, the message names
-the field to fix.
+Do not upgrade to v1.1.1/v1.1.2: those versions have the
+critical panel/setup bug (the panel never loads, so there is no
+OTA either). v1.1.3 (r14) is a site pre-release; boards on
+v1.1.0 or older will need
+one USB reflash (OTA cannot move partitions), which erases the
+Wi-Fi settings, the admin password and the blocklist — export a
+settings backup first, set the board up again and re-upload the
+blocklist afterwards. If importing the backup is refused under
+the stricter validation, the message names the field to fix.
 
 **Do I need a PC running all the time?**
 No. Just the board on a USB power supply, ~0.5 W.
@@ -366,13 +495,19 @@ upload it as-is (the version is read from inside the image — OTA
 refuses downgrades, factory images and unreadable files; the file
 name does not matter) and upload it under **System → Update
 firmware**. The build fails if the image exceeds the OTA slot.
-PlatformIO platform is pinned (`espressif32@9.0.0`) for reproducible
-builds; both boards build by default.
+The PlatformIO platform is pinned (`espressif32@9.0.0`) so everyone
+builds with the same framework/toolchain versions, and both boards
+build by default. Builds are **not bit-for-bit reproducible**: the
+image embeds the compile date/time and toolchain paths, so two
+builds of the same source at different times (or with the toolchain
+installed elsewhere) produce different bytes — verify a release by
+its published SHA-256, not by rebuilding and comparing hashes.
 
-Host tests (DNS parser/hash/CRC, no board needed):
+Host tests (DNS logic + Python tools, no board needed):
 
 ```bash
-tools/run_host_tests.sh   # -Wall -Wextra -Wpedantic -Werror
+tools/run_host_tests.sh                          # -Wall -Wextra -Wpedantic -Werror
+python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
 ## Project layout
@@ -387,7 +522,12 @@ src/certs.h                       pinned root CAs for validated TLS
 src/webui.h                       panel + captive portal (no external assets)
 src/config.h                      defaults and constants
 tools/build_blocklist.py          builds blocklist.bin from public lists
-tests/host_test.cpp               host tests
+tools/make_factory_bins.py        factory images + SHA256SUMS (transactional)
+tools/check_firmware_size.py      OTA slot size gate (build hook)
+tools/gzip_webui.py               panel gzip block (--check tied into host tests)
+tools/run_host_tests.sh           host C++ tests (-Werror) + gzip check
+tests/host_test.cpp               host tests (C++ logic)
+tests/test_*.py                   host tests (Python tools)
 ```
 
 ## License

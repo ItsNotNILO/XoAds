@@ -10,23 +10,19 @@ por padrão, DNS-over-HTTPS opcional).
 
 Escrito do zero.
 
-> 🛑 **Instalador suspenso — não grave a v1.1.1 nem a v1.1.2** (bug
-> crítico: painel e tela de configuração inicial nunca carregam).
->
-> **Status em 23/12/2026:** a correção passou no primeiro teste em
-> placa real (ESP32-C3 Super Mini): a tela de configuração inicial
-> e o painel abriram, que era exatamente o que estava quebrado. O
-> teste completo ainda não terminou — falta carregar a lista de
-> bloqueio e validar o bloqueio na prática — por isso o instalador
-> continua suspenso e não há versão para instalar ainda. A ESP32
-> clássica compila, mas ainda não foi testada em placa real.
->
-> **Atualizando:** da v1.1.1 pra v1.1.2 é OTA normal pelo painel.
-> Da v1.1.0 ou anterior, a tabela de partições mudou e exige regravar
-> pelo instalador/USB (OTA não move partição); essa regravação
-> **apaga o Wi-Fi, a senha de administrador e a blocklist**: exporte
-> um backup antes, configure a plaquinha de novo e reenvie a
-> blocklist depois.
+> ⚠️ **Pré-release v1.1.3 (r14) — instalador religado em 24/12/2026
+> para o teste do zero pelo site; não grave a v1.1.1 nem a v1.1.2.**
+> Nessas versões o painel/setup nunca carrega (bug crítico
+> `availableForWrite()` sempre zero). Em 23/12/2026 o smoke em placa
+> real (ESP32-C3 Super Mini) aprovou setup/painel/login, lista de
+> 69.703 domínios, bloqueio, categorias, SafeSearch e OTA; as
+> correções pós-smoke (r12–r14) foram auditadas, mas a r14 ainda não
+> foi retestada em placa e a ESP32 clássica nunca foi testada em
+> hardware. Ainda não há release/tag da v1.1.3. Instale pelo site:
+> https://itsnotnilo.github.io/XoAds/ — a lista padrão baixa sozinha
+> de https://itsnotnilo.github.io/XoAds/blocklist.bin (phone-home
+> divulgado; limpe a URL no painel para desligar). Já gravou
+> v1.1.1/v1.1.2? Recuperação é regravar pelo site/USB.
 >
 > **A v1.1.2** corrige achados de uma auditoria externa independente:
 > validação exata do host em Origin/Referer no formulário de
@@ -35,37 +31,135 @@ Escrito do zero.
 > Content-Length declarado e avisos de compilação dos testes (testes
 > de host agora rodam com avisos tratados como erro).
 >
-> 🌐 **Site / instalador pelo navegador:** https://itsnotnilo.github.io/XoAds/
+> **v1.1.3 (candidata local, ainda não publicada)** corrige uma
+> segunda auditoria externa: uploads do painel (OTA/blocklist) são
+> gravados direto pelo proxy HTTP em vez de transmitidos ao servidor
+> web interno (que travava na thread compartilhada), o prazo da pausa
+> zera ao expirar (a virada do millis() podia desligar a proteção
+> sozinha depois de ~24,8 dias), respostas SafeSearch levam CNAME +
+> endereço, o DNS da própria placa é fixado sem congelar o lease
+> DHCP, e casos de borda de cache/DoH/TCP/aviso de versão/failover
+> foram endurecidos. O DNS reentrante agora usa buffers separados por
+> nível, e o download automático da blocklist não se sobrepõe mais a
+> um envio manual. A configuração é gravada em dupla (cópia XCFG1
+> legível pela v1.1.2 + XCFG2 com CRC), então rollback/downgrade
+> nunca ressuscita placa virgem com AP de setup aberto; o rollback
+> de OTA está realmente armado (verifyRollbackLater), com o app se
+> marcando válido só depois de um minuto saudável. Buscas HTTPS
+> (DoH/blocklist/aviso de versão) usam cliente manual com tetos de
+> stall por fase e decodificação chunked, então servidor que
+> para de progredir trava cada fase no máximo pelo teto dela
+> (escrita com progresso lento reseta a janela de stall; teste
+> em placa pendente; nenhuma garantia dura de relógio é
+> prometida).
+> Uma rodada posterior de revisão (r6, ainda não publicada)
+> endureceu a mesma candidata: downloads longos rodam numa task
+> separada com tetos por fase (connect/handshake/escrita) e backoff
+> de falha persistido (host que some no buraco negro não entra mais
+> em loop de panic/reboot), a cura de configuração nunca sobrescreve
+> edição feita em rollback, registro local que sequestra TLD
+> (`*.com=...`) é recusado, a reserva de consultas em voo não é
+> consumida por IPs falsificados em rotação, resposta upstream
+> grande demais recebe TC imediato, dois SERVFAIL de upstream
+> respondem na hora, o painel manda headers anti-frame, e imagem
+> que sobe sem Wi-Fi se marca válida depois de 5 minutos saudável
+> em vez de fazer rollback no próximo reboot. Uma rodada curta
+> posterior (r7, ainda não publicada) tirou a resolução de nome do
+> caminho da consulta DoH (endpoint resolvido em segundo plano,
+> invalidado em falha de conexão/handshake, orçamento inline de
+> stall de 1,5 s), fez downloads longos poderem ser abandonados em vez de
+> congelar o painel pra sempre, adicionou NXDOMAIN nos canários
+> de DNS criptografado (abaixo) e remove Authorization em troca
+> de porta no redirect do construtor de lista. Uma rodada
+> curta (r8, ainda não publicada) seta o timeout de stall de
+> escrita TLS que o orçamento sempre assumiu, faz a pré-renovação
+> do endpoint DoH respeitar o backoff de falha, invalida o
+> endpoint cacheado também em falha de handshake e serve a zona
+> DDR `resolver.arpa` localmente (abaixo). Uma rodada curta a
+> mais (r9, ainda não publicada) particiona o cache DNS e a
+> coalescência de consultas também por RD, além de CD/DO, e torna
+> a contenção do DoH do SafeSearch por chamada em vez de global
+> do processo. Uma rodada curta seguinte (r10, ainda não
+> publicada) re-orça o teto do handshake HTTPS depois do
+> connect pelo tempo restante real (connect rápido não pune
+> mais handshake lento, e orçamento zerado não invalida o
+> endpoint DoH cacheado), grava o negativo do SafeSearch quando
+> DoH contended e fallback TCP falham juntos e endurece as
+> ferramentas de teste de host/gzip.
+> Uma rodada curta seguinte (r10.1, ainda não publicada) mantém o
+> fallback TCP puro do SafeSearch com o DoH desligado mesmo se
+> sobrar a flag estrita ligada (estrito só suprime o TCP com o
+> DoH realmente ligado), fixa o scaling dos tetos de fase HTTPS
+> nos limiares e reescreve o checklist de smoke em placa como
+> pré-condição/ação/esperado — inclusive que durante download em
+> worker o DNS segue servido enquanto o painel espera (limitado
+> por deadline + graça), não que o painel responde o tempo todo.
+> Uma rodada seguinte (r11, ainda não publicada) corrige um bug
+> crítico do proxy que uma auditoria externa achou na candidata
+> — o relay de resposta era gated por availableForWrite(), que
+> o NetworkClient deste core sempre retorna 0, então
+> painel/login/setup nunca recebiam resposta; a mesma linha está
+> nas publicadas v1.1.1/v1.1.2, com o painel/setup quebrado do
+> mesmo jeito. O relay agora envia sem bloquear, com
+> backpressure, páginas grandes são escritas em fatias que
+> drenam o proxy entre elas, consulta aninhada enquanto outra
+> espera o DoH é deferida (UDP) ou recebe SERVFAIL (TCP) em vez
+> de vazar pra upstream puro no modo não-estrito, e resposta
+> DoH chunked grande demais mantém o sinal TC.
+>
+> **Estado da candidata:** o texto abaixo descreve a v1.1.3
+> (r14), **pré-release instalável pelo site desde 24/12/2026,
+> ainda sem release/tag**; o smoke de 23/12/2026 aprovou o núcleo
+> em placa real (ESP32-C3 Super Mini), mas as correções r12–r14
+> ainda não foram retestadas em placa e o teste do zero pelo site
+> está em andamento. **A v1.1.1/v1.1.2 não devem ser gravadas**
+> (bug crítico do painel/setup acima).
+>
+> 🌐 **Site (instalador, pré-release):** https://itsnotnilo.github.io/XoAds/
 
 ## O que ele faz melhor
 
 - **OTA pela web** com partições duplas A/B — sem cabo USB depois da
   primeira gravação. O OTA exige login + header CSRF, recusa downgrade
   e imagem inválida, e imagem que entra em panic-loop faz rollback (o
-  app só se marca válido depois de um minuto saudável). Não há
+  app se marca válido depois de 60 segundos saudável com Wi-Fi, ou
+  depois de 5 minutos saudável sem Wi-Fi — ex. roteador desligado
+  depois do OTA — pra uma imagem boa não sofrer rollback no próximo
+  reboot; desligue/ligue dentro dessa janela pra forçar o rollback
+  de uma imagem com Wi-Fi quebrado, ou corrija pelo AP de recovery). Não há
   assinatura criptográfica: quem tem a senha de administrador instala
   firmware, então proteja essa senha. **Nota da v1.1.1:** a tabela de
-  partições mudou (o espaço morto do coredump foi pros slots do app,
-  porque a imagem da C3 tinha estourado o slot), então atualizar pra
-  1.1.1 exige **regravar uma vez pelo instalador do navegador/USB** —
-  OTA não move partição. Essa regravação **apaga o Wi-Fi, a senha de
-  administrador e a blocklist**, então conte com configurar a
-  plaquinha de novo e reenviar a blocklist depois (exporte um backup
-  das configurações antes, se quiser — ele não contém senhas). Da
-  1.1.1 em diante, atualização volta a ser OTA normal.
+  partições mudou na v1.1.1 (o espaço morto do coredump foi pros
+  slots do app, porque a imagem da C3 tinha estourado o slot),
+  então cruzar essa fronteira exige **regravar uma vez por USB** —
+  OTA não move partição — e essa regravação **apaga o Wi-Fi, a
+  senha de administrador e a blocklist** (exporte um backup das
+  configurações antes, se quiser — ele não contém senhas). Não
+  grave a v1.1.1/v1.1.2 em si (bug crítico do painel acima);
+  placas na v1.1.0 ou anterior regravam pela v1.1.3 no site.
 - **Blocklist com slots A/B**: o arquivo binário é validado (magic +
   CRC32 + ordenação) antes de ativar, então queda de energia no meio da
   atualização não corrompe a lista ativa. A lista nova é escrita no slot
   inativo (nunca uma terceira cópia temporária) e o slot antigo é
   apagado depois da troca, então atualizações repetidas sempre cabem na
-  flash. Atualização automática semanal opcional a partir de uma URL
-  (na v1.1.1 ela não precisa mais de 6 horas contínuas ligada pra
-  rodar, então ciclos curtos de energia não deixam ela sem rodar).
+  flash. Na primeira configuração a placa **baixa a lista completa
+  sozinha** da URL padrão
+  (`https://itsnotnilo.github.io/XoAds/blocklist.bin`, publicada
+  junto com a versão testada) assim que conecta no Wi-Fi com
+  relógio válido — nenhum upload manual no caminho; enquanto ela
+  não chega, só a lista-semente bloqueia e o painel avisa.
+  **Isso é um phone-home por padrão**: a placa faz HTTPS pro
+  GitHub Pages na primeira configuração e depois semanalmente
+  (só sobre lista que veio de download; lista enviada à mão
+  nunca é sobrescrita sozinha). Pra desligar, limpe a **URL da
+  blocklist** no painel — a escolha é permanente. Falhas
+  repetidas entram em backoff persistido (primeira lista: 5 min
+  dobrando até 1 h; semanal: 1 h até 24 h) que reboot não zera.
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
 - **Cache** de 32 respostas completas com envelhecimento de TTL e cache
-  negativo; 32 consultas simultâneas em voo (máx. 8 por cliente,
+  negativo; 32 consultas simultâneas em voo (teto por cliente 12–16 conforme histórico/carga, medido em placa),
   consultas idênticas agrupadas), retry no upstream secundário
   em 900 ms e SERVFAIL em 2,8 s — o cliente nunca fica pendurado.
 - **Seletores de categoria** (todos desligados por padrão): 🔞 adulto,
@@ -89,9 +183,12 @@ Escrito do zero.
   apontando pra IP privado é bloqueada, inclusive hints SVCB/HTTPS;
   só registro local exato e item exato da lista de permitir são
   exceção). A sessão expira, tem botão de sair, e dá pra trocar as
-  senhas de administrador e do Wi-Fi pelo painel. Na v1.1.1, SSID e
+  senhas de administrador e do Wi-Fi pelo painel. SSID e
   senhas de Wi-Fi/administrador com acento em UTF-8 (ex. `ç`, `ã`,
-  `é`) funcionam. Placa virgem expõe
+  `é`) funcionam. Toda resposta do painel/API leva headers
+  anti-frame (`X-Frame-Options: DENY`, CSP
+  `frame-ancestors 'none'`), então o painel não pode ser embutido
+  num frame. Placa virgem expõe
   **só o formulário de configuração** (API, OTA e reset ficam
   travados até a senha existir, e o AP de setup fecha em 30 min). O
   painel é **HTTP puro na sua rede local** — as senhas trafegam em
@@ -105,13 +202,32 @@ Escrito do zero.
   atendem a sua sub-rede (mais a sub-rede do AP de setup), não todo o
   RFC1918. Registros locais só aceitam nomes internos (`.lan`,
   `.local`, nome único...): nome público apontando pra IP da LAN é
-  recusado, inclusive via importação de backup.
-- **DNS-over-HTTPS (opcional; comportamento da v1.1.1)**: se o DoH
+  recusado, inclusive via importação de backup, e curinga que
+  sequestra TLD/sufixo (`*.com=...`, `*.lan=...`) também — use
+  `*.lab.lan=...` ou nome exato tipo `nas.lan=...`.
+- **DNS-over-HTTPS (opcional)**: se o DoH
   falhar, as consultas caem pra UDP comum pra casa continuar online
   — mas esse fallback **não é criptografado**, então as consultas
-  podem vazar em claro. Se privacidade importa mais que
+  podem vazar em claro. Contenção momentânea não vaza (candidata
+  v1.1.3): consulta que chega enquanto outra espera o DoH espera
+  numa fila curta (UDP) ou recebe SERVFAIL pra repetir (TCP),
+  nos dois modos. Se privacidade importa mais que
   disponibilidade, ative **"DoH estrito (sem fallback)"** no painel:
-  aí uma falha do DoH não cai pra UDP comum.
+  aí uma falha do DoH não cai pra UDP comum. **Bootstrap
+  (candidata v1.1.3):** o nome do host DoH (ex. `dns.quad9.net`)
+  é resolvido com DNS comum pelos upstreams configurados (o DNS
+  da própria placa é fixado neles) por uma task em segundo plano,
+  guardado por 10 minutos, renovado antes de expirar
+  (respeitando backoff de falha de 30 s) e invalidado se a
+  conexão ou o handshake nele falhar; a placa conecta pelo IP
+  mantendo o
+  nome do host pra SNI/validação do certificado. Esse nome do
+  provedor — e, nas outras buscas HTTPS, o host da blocklist e
+  `api.github.com` — fica visível em claro pro upstream; suas
+  consultas vão dentro do TLS. URL DoH com IP literal não precisa
+  de bootstrap. Até a primeira resolução em segundo plano
+  terminar, o modo estrito responde SERVFAIL e o não-estrito cai
+  pra UDP.
 - **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
   este domínio" em 1 clique nas consultas recentes, diagnóstico com
   autoteste (sinal do Wi-Fi, latência do upstream, heap, última
@@ -140,11 +256,34 @@ Outras limitações honestas:
 
 - App com DNS criptografado embutido (DoH próprio, "DNS privado" do
   Android) **foge** do filtro. Desative o DNS privado nos aparelhos ou
-  bloqueie no roteador.
+  bloqueie no roteador. A candidata v1.1.3 responde os nomes
+  canário padrão (`mask.icloud.com`, `mask-h2.icloud.com`,
+  `use-application-dns.net` — o canário DoH do Firefox) com
+  NXDOMAIN sempre que o DNS de filtragem responde — pausado ou
+  com proteção desligada inclusive, qualquer qtype, só classe IN
+  (outras classes recebem REFUSED) — pra Apple Private Relay e
+  DoH do Firefox receberem o sinal de não fugir; essa
+  sinalização não para resolvedor criptografado fixo no app. O AP
+  cativo de setup/recuperação não é o DNS de filtragem: cliente
+  ligado nele recebe a resposta curinga do captive, canário
+  inclusive. A candidata também serve a zona `resolver.arpa`
+  localmente (DDR, RFC 9462): ela não designa resolvedor
+  criptografado nenhum, então `resolver.arpa` e
+  `_dns.resolver.arpa` recebem NODATA e outros nomes sob a zona
+  recebem NXDOMAIN, em vez de
+  vazar pro upstream.
 - **Sem DNS em IPv6 nesta versão.** Numa rede dual-stack que anuncia
-  servidor DNS IPv6 (RDNSS), os aparelhos podem fugir do filtro sem
-  sintoma. Desative o anúncio de DNS IPv6 no roteador (ou o IPv6 da
-  LAN) pra os aparelhos usarem o DNS IPv4 configurado.
+  servidor DNS IPv6 (RDNSS/DHCPv6), os aparelhos podem fugir do
+  filtro sem sintoma — é um bypass conhecido, não um bug que dê pra
+  desligar na placa. Mitigue no roteador, nesta ordem: (1) desligue
+  o anúncio de DNS IPv6 (RDNSS / opção DNS do DHCPv6) mantendo o
+  IPv6, pra os aparelhos aprenderem só o DNS IPv4 (a placa);
+  (2) se o roteador não separa as duas coisas, desative o IPv6 da
+  LAN inteiro; (3) se precisar manter um DNS IPv6, aponte ele pra um
+  resolvedor com filtro que você controle — a placa não responde em
+  IPv6. Depois confira num aparelho se a lista de servidores DNS
+  tem só o IPv4 da placa; se ainda houver um DNS IPv6 listado,
+  parte do tráfego está fugindo do filtro.
 - Se a plaquinha desligar/travar e ela for o **único** DNS configurado,
   a casa fica sem resolver nomes ("sem internet") até ela voltar. O
   watchdog reinicia em ~30 s se algo travar, e dá pra configurar um
@@ -156,42 +295,23 @@ Outras limitações honestas:
 ## Hardware
 
 Qualquer placa ESP32 clássica ou ESP32-C3 com Wi-Fi e **4 MB de flash**
-(ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve,
-mas ainda não foi testada em placa real).
+(ESP32-C3 Super Mini recomendada; ESP32 clássica DevKit também serve).
 ESP32-S3 **não é suportada** (nunca testada; sem ambiente de build).
 Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 É preciso um cabo USB **de dados** pra primeira gravação.
 
-## Instalar sem compilar (kit da release)
+## Instalar sem compilar (pré-release)
 
-O [kit da release](https://github.com/ItsNotNILO/XoAds/releases/tag/v1.1.2)
-traz a imagem **factory** completa (bootloader +
-partições + firmware num arquivo só) e a `blocklist.bin` pronta com
-69.234 domínios (OISD small):
-
-- ESP32-C3 Super Mini: `XoAds-v1.1.2-ESP32-C3-factory.bin`
-- ESP32 clássica (DevKit): `XoAds-v1.1.2-ESP32-factory.bin`
-
-⚠️ **Atualizando da v1.1.0:** a tabela de partições mudou, então a
-atualização exige regravar (instalador/USB) e apaga o Wi-Fi, a senha
-de administrador e a blocklist — exporte um backup antes, configure
-a plaquinha de novo e reenvie a blocklist.
-
-Gravação pelo navegador, sem instalar nada: abra o
-[Adafruit WebSerial ESPTool](https://adafruit.github.io/Adafruit_WebSerial_ESPTool/)
-no **Chrome ou Edge** do PC (Web Serial; não conte com o Brave), conecte a
-placa com cabo USB **de dados**, segure **BOOT**, aperte **RST/EN**, solte
-o BOOT, clique em **Connect** e escolha a porta da placa. Depois
-**Choose a file…** no arquivo factory da sua placa, confira
-**Offset 0x0** e clique em **Program**. Ao terminar, aperte RST/EN.
-
-Os arquivos `firmware-*-v1.1.2.bin` (sem "factory") são só o aplicativo:
-servem para OTA pelo painel, **não** para a primeira gravação.
-
-Depois da primeira configuração (abaixo), entre no painel
-`http://xoads.local`, em **Configuração → Blocklist pronta** escolha a
-`blocklist.bin` do kit e clique em **Enviar blocklist do PC**. Não
-precisa hospedar arquivo nem rodar Python.
+⚠️ **Pré-release v1.1.3 (r14) em teste do zero.** Abra
+https://itsnotnilo.github.io/XoAds/ no Chrome/Edge do computador,
+plugue a plaquinha com cabo USB de dados e clique em "Instalar
+pelo navegador". O smoke de 23/12/2026 aprovou
+setup/painel/bloqueio/OTA numa ESP32-C3 Super Mini, mas as
+correções pós-smoke ainda não foram retestadas em placa e a
+clássica nunca foi testada em hardware — trate como pré-release.
+**Não grave a v1.1.1/v1.1.2** (bug crítico do painel). Já gravou
+uma delas? Regrave pelo site/USB; OTA não resolve, porque o
+painel nunca carrega.
 
 ## Primeira configuração
 
@@ -199,7 +319,7 @@ precisa hospedar arquivo nem rodar Python.
    **`XoAds-Setup`** (senha `xoads-setup`).
 2. Conecte nela e abra **http://192.168.4.1** (desligue os dados móveis
    se a página não abrir). Escolha seu Wi-Fi de 2,4 GHz, crie a senha de
-   administrador (8+ caracteres) e salve. (Na v1.1.1 o SSID e as
+   administrador (8+ caracteres) e salve. (O SSID e as
    senhas de Wi-Fi/administrador podem ter acento em UTF-8.) Os
    campos opcionais de IP fixo/gateway podem ficar vazios — reservar o IP no roteador
    (próximo passo) é o caminho recomendado. Ela reinicia e entra na
@@ -268,10 +388,22 @@ Teste rápido: `nslookup doubleclick.net <IP-da-plaquinha>` deve responder
 ## Blocklist
 
 O firmware vem só com uma lista-semente enxugada dos piores
-rastreadores (na v1.1.1 Xiaomi/MIUI e Sentry não são mais bloqueados
-inteiros) — a lista completa **não** vai dentro do firmware. O kit
-traz a `blocklist.bin` pronta (OISD small, 69.234 domínios) para enviar
-pelo painel. Para gerar uma nova no PC:
+rastreadores (Xiaomi/MIUI e Sentry não são bloqueados
+inteiros) — a lista completa **não** vai dentro do firmware.
+A semente fica **sempre ativa**, mesmo depois que a lista completa
+carrega: um arquivo de lista sem a semente não desliga a proteção
+embutida em silêncio; só a lista de permissões do painel (ou a
+pausa) abre exceção pra um domínio da semente.
+Pra alias CNAME camuflado, a exceção da lista de permissões é só
+pelo nome exato (anti-camuflagem): permita o alvo do alias, não
+o domínio pai dele.
+Na primeira configuração a placa baixa a lista completa
+(OISD small, ~69,7 mil domínios) sozinha da URL padrão
+`https://itsnotnilo.github.io/XoAds/blocklist.bin` (phone-home
+divulgado acima; limpe a URL no painel pra desligar e usar só
+upload manual). Esse arquivo está publicado no site desde
+24/12/2026 (69.703 domínios, seed verificada). Para gerar uma
+nova no PC:
 
 ```bash
 python3 tools/build_blocklist.py -o blocklist.bin https://small.oisd.nl/
@@ -287,8 +419,10 @@ Envie o arquivo gerado pelo painel ou hospede numa **URL HTTPS
 pública com CA conhecida** (GitHub raw do seu fork funciona; `http://`
 e HTTPS com certificado próprio, ex. NAS, são **recusados** — use o
 upload pelo painel nesses casos), cole a URL no painel (**URL da blocklist**) e clique em **Atualizar
-blocklist agora**. Com a URL salva, ela se atualiza sozinha uma vez por
-semana (na v1.1.1, sem precisar de 6 horas contínuas ligada).
+blocklist agora**. Com a URL salva, uma lista que veio de download
+se atualiza sozinha uma vez por semana (sem precisar de 6 horas contínuas ligada; falhas
+repetidas entram em backoff persistido e crescente que reboot
+não zera).
 Formatos aceitos pelo builder: hosts, AdGuard (`||dominio^`) e
 lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
@@ -308,8 +442,8 @@ SafeSearch/YouTube restrito, interruptor anti-rebinding, listas
 permitir/bloquear sempre, registros locais (`nas.lan=192.168.1.10`,
 `*.lab.lan=...`), consultas recentes (opt-in) com liberar em 1 clique,
 diagnóstico com autoteste, backup das configurações (JSON, sem
-senhas; a importação mostra um resumo e é validada com rigor — na
-v1.1.1 um backup/config antigo com upstream privado, URL com
+senhas; a importação mostra um resumo e é validada com rigor — um
+backup/config antigo com upstream privado, URL com
 credencial ou fragmento, listas muito longas ou registro local
 público pode ser recusado, com mensagem indicando o campo a
 corrigir), aviso de
@@ -319,7 +453,7 @@ administrador/Wi-Fi, reiniciar e reset de fábrica. Segurar o botão
 Wi-Fi cair, ela continua tentando pra sempre — roteador lento depois
 de apagão não deixa mais a casa sem DNS — e depois de ~45 s também
 reabre a rede `XoAds-Setup` pra você corrigir
-sem resetar (na v1.1.1 esse AP de recuperação fecha de novo após um
+sem resetar (esse AP de recuperação fecha de novo após um
 timeout e reabre com um ciclo de energia ou pelo botão) — numa placa
 já configurada esse formulário de recuperação
 exige a senha de administrador atual, e o painel/API continuam travados
@@ -347,13 +481,16 @@ uso normal — veja [DNS primário x secundário](#dns-primário-x-secundário).
 De qualquer forma, use uma fonte USB decente.
 
 **Como atualizo?**
-Da 1.1.1 pra 1.1.2: OTA normal pelo painel, sem perder nada. Da
-1.1.0 ou anterior: regravar pelo instalador/USB (OTA não move
-partição), o que apaga o Wi-Fi, a senha de administrador e a
-blocklist — exporte um backup das configurações antes, configure a
-plaquinha de novo e reenvie a blocklist depois. Se a importação do
-backup for recusada pela validação mais rígida, a mensagem indica o
-campo a corrigir.
+Não atualize para a v1.1.1/v1.1.2: essas versões têm o bug
+crítico do painel/setup (o painel nunca carrega, então nem OTA
+existe). A v1.1.3 (r14) está em pré-release no site; placas na
+v1.1.0 ou anterior vão
+precisar regravar uma vez por USB (OTA não move partição), o que
+apaga o Wi-Fi, a senha de administrador e a blocklist — exporte
+um backup das configurações antes, configure a plaquinha de novo
+e a lista completa baixa sozinha de novo (ou reenvie à mão, se desligou o download). Se a importação do backup for
+recusada pela validação mais rígida, a mensagem indica o campo a
+corrigir.
 
 **Precisa de um PC ligado o tempo todo?**
 Não. Só a plaquinha numa fonte USB, ~0,5 W.
@@ -371,15 +508,22 @@ pio device monitor                 # log serial (115200)
 Depois da primeira gravação, atualizações são pelo painel web (OTA):
 `pio run -e esp32dev` gera `.pio/build/esp32dev/firmware.bin`;
 envie como está (a versão é lida de dentro da imagem — o OTA recusa
-downgrade e arquivo sem versão) e envie em **Sistema → Atualizar
+downgrade, imagem factory e arquivo ilegível) e envie em **Sistema → Atualizar
 firmware**. O build falha se a imagem passar do slot OTA. A
-plataforma do PlatformIO é fixada (`espressif32@9.0.0`) pra build
-reproduzível; as duas placas compilam por padrão.
+plataforma do PlatformIO é fixada (`espressif32@9.0.0`) pra todo
+mundo compilar com as mesmas versões de framework/toolchain, e as
+duas placas compilam por padrão. Os builds **não são reproduzíveis
+bit a bit**: a imagem embute a data/hora da compilação e os caminhos
+da toolchain, então dois builds do mesmo código em horários
+diferentes (ou com a toolchain instalada em outro lugar) geram
+bytes diferentes — confira uma release pelo SHA-256 publicado, não
+recompilando e comparando hash.
 
-Testes de host (parser DNS/hash/CRC, sem placa):
+Testes de host (lógica DNS + ferramentas Python, sem placa):
 
 ```bash
-tools/run_host_tests.sh   # -Wall -Wextra -Wpedantic -Werror
+tools/run_host_tests.sh                          # -Wall -Wextra -Wpedantic -Werror
+python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
 ## Estrutura do projeto
@@ -394,7 +538,12 @@ src/certs.h                       CAs raiz fixadas p/ TLS validado
 src/webui.h                       painel e portal cativo (sem assets externos)
 src/config.h                      padrões e constantes
 tools/build_blocklist.py          gera o blocklist.bin das listas públicas
-tests/host_test.cpp               testes de host
+tools/make_factory_bins.py        imagens factory + SHA256SUMS (transacional)
+tools/check_firmware_size.py      gate de tamanho do slot OTA (hook do build)
+tools/gzip_webui.py               bloco gzip do painel (--check amarrado aos testes)
+tools/run_host_tests.sh           testes C++ de host (-Werror) + check do gzip
+tests/host_test.cpp               testes de host (lógica C++)
+tests/test_*.py                   testes de host (ferramentas Python)
 ```
 
 ## Licença

@@ -1,8 +1,8 @@
-# SUSPENDED 2026-12-22: v1.1.1/v1.1.2 critical panel/setup bug
-# (availableForWrite). Do NOT flash these images; installer removed
-# from the site until r11.2 passes a real-board test (setup/panel first).
-# Historical hashes only, for whoever already downloaded them:
-#   sha256sum -c SHA256SUMS.txt        (Linux/macOS, in docs/)
-#   certutil -hashfile <file> SHA256   (Windows, compare by eye)
-0ff9fbd38177f68b86292c69b6ce1ab890ec8b7f3c54ec9e8aaf98cd9f5150cb  firmware/XoAds-v1.1.2-ESP32-factory.bin
-53bfa45fa2f13e63b03fcc5ecc8fc37980cfa8e70db9796725b0e332b54e0f24  firmware/XoAds-v1.1.2-ESP32-C3-factory.bin
+# Xô Ads v1.1.3 (r14) pre-release, installer relit 2026-12-24 for the
+# from-zero browser-install test. No GitHub release/tag yet.
+# Do NOT flash v1.1.1/v1.1.2 (critical panel/setup bug).
+# Verify: sha256sum -c SHA256SUMS.txt   (Linux/macOS, in docs/)
+#         certutil -hashfile <file> SHA256   (Windows, compare by eye)
+1b290db5cfaeb3dd6cdf086357b77cd8100016faf96e97035125f532359f5643  firmware/XoAds-v1.1.3-ESP32-factory.bin
+8705546579f18e19d0a78067d916f8f03927c1184f9d54de0c189e045d35b722  firmware/XoAds-v1.1.3-ESP32-C3-factory.bin
+99ec26d5f6c227bcbe98b545e0e1d459b505ec29173ddf3588ad1fc10623ccc7  blocklist.bin

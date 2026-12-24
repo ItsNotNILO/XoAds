@@ -9,8 +9,9 @@
 *.elf
 *.zip
 
-# Generated blocklist
+# Generated blocklist (docs/blocklist.bin is the published default list)
 blocklist.bin
+!docs/blocklist.bin
 
 # Python
 __pycache__/
