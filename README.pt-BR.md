@@ -10,13 +10,13 @@ por padrão, DNS-over-HTTPS opcional).
 
 Escrito do zero.
 
-> ⚠️ **Pré-release v1.1.3 (r21) — instalador religado em 24/12/2026
+> ⚠️ **Pré-release v1.1.3 (r22) — instalador religado em 24/12/2026
 > para o teste do zero pelo site; não grave a v1.1.1 nem a v1.1.2.**
 > Nessas versões o painel/setup nunca carrega (bug crítico
 > `availableForWrite()` sempre zero). Em 23/12/2026 o smoke em placa
 > real (ESP32-C3 Super Mini) aprovou setup/painel/login, lista de
 > 69.703 domínios, bloqueio, categorias, SafeSearch e OTA; as
-> no teste do zero de 24/12 a r14 instalou/configurou mas a lista completa falhou ao baixar (só semente); a r21 é candidata a corrigir, auditada, mas ainda não
+> no teste do zero de 24/12 a r14 instalou/configurou mas a lista completa falhou ao baixar (só semente); a r22 é candidata a corrigir, auditada, mas ainda não
 > foi retestada em placa e a ESP32 clássica nunca foi testada em
 > hardware. Ainda não há release/tag da v1.1.3. Instale pelo site:
 > https://itsnotnilo.github.io/XoAds/ — a lista padrão baixa sozinha
@@ -108,9 +108,9 @@ Escrito do zero.
 > DoH chunked grande demais mantém o sinal TC.
 >
 > **Estado da candidata:** o texto abaixo descreve a v1.1.3
-> (r21), **pré-release instalável pelo site desde 24/12/2026,
+> (r22), **pré-release instalável pelo site desde 24/12/2026,
 > ainda sem release/tag**; o smoke de 23/12/2026 aprovou o núcleo
-> em placa real (ESP32-C3 Super Mini), mas as correções r12–r21
+> em placa real (ESP32-C3 Super Mini), mas as correções r12–r22
 > ainda não foram retestadas em placa e o teste do zero pelo site
 > está em andamento. **A v1.1.1/v1.1.2 não devem ser gravadas**
 > (bug crítico do painel/setup acima).
@@ -302,7 +302,7 @@ Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 
 ## Instalar sem compilar (pré-release)
 
-⚠️ **Pré-release v1.1.3 (r21) em teste do zero.** Abra
+⚠️ **Pré-release v1.1.3 (r22) em teste do zero.** Abra
 https://itsnotnilo.github.io/XoAds/ no Chrome/Edge do computador,
 plugue a plaquinha com cabo USB de dados e clique em "Instalar
 pelo navegador". O smoke de 23/12/2026 aprovou
@@ -483,7 +483,7 @@ De qualquer forma, use uma fonte USB decente.
 **Como atualizo?**
 Não atualize para a v1.1.1/v1.1.2: essas versões têm o bug
 crítico do painel/setup (o painel nunca carrega, então nem OTA
-existe). A v1.1.3 (r21) está em pré-release no site; placas na
+existe). A v1.1.3 (r22) está em pré-release no site; placas na
 v1.1.0 ou anterior vão
 precisar regravar uma vez por USB (OTA não move partição), o que
 apaga o Wi-Fi, a senha de administrador e a blocklist — exporte
