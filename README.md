@@ -12,13 +12,13 @@ default, DNS-over-HTTPS optional).
 
 Written from scratch.
 
-> ⚠️ **v1.1.3 (r24) pre-release — installer relit on 2026-12-24 for
+> ⚠️ **v1.1.3 (r25) pre-release — installer relit on 2026-12-24 for
 > the from-zero browser-install test; do not flash v1.1.1 or v1.1.2.**
 > In those versions the panel/setup never loads (critical
 > `availableForWrite()` always-zero bug). On Dec 23, 2026 the
 > real-board smoke (ESP32-C3 Super Mini) passed setup/panel/login,
 > the 69,703-domain list, blocking, categories, SafeSearch and OTA;
-> in the Dec 24 from-zero test r14 installed/configured but the full list failed to download (seed only); r24 is a candidate fix, audited, but has not been
+> in the Dec 24 from-zero test r14 installed/configured but the full list failed to download (seed only); r23/r24 then downloaded it automatically from seed-only on the bench, but a manual update with the list active still failed on TLS memory; r25 is the candidate fix for that, audited, but has not been
 > board-retested yet and the classic ESP32 has never been
 > hardware-tested. There is no v1.1.3 release/tag yet. Install from
 > the site: https://itsnotnilo.github.io/XoAds/ — the default list
@@ -103,10 +103,10 @@ Written from scratch.
 > (TCP) instead of leaking to plaintext upstream in non-strict
 > mode, and a too-big chunked DoH answer keeps its TC signal.
 >
-> **Candidate status:** the text below describes v1.1.3 (r24),
+> **Candidate status:** the text below describes v1.1.3 (r25),
 > a **pre-release installable from the site since 2026-12-24,
 > with no release/tag yet**; the Dec 23, 2026 smoke passed the
-> core on real hardware (ESP32-C3 Super Mini), but the r12–r24
+> core on real hardware (ESP32-C3 Super Mini), but the r12–r25
 > fixes are not board-retested yet and the from-zero
 > browser-install test is in progress. **v1.1.1/v1.1.2 must not be
 > flashed** (critical panel/setup bug above).
@@ -148,7 +148,11 @@ Written from scratch.
   list is never silently replaced). Clear the **Blocklist URL**
   in the panel to opt out permanently. Repeated failures back
   off with a persisted delay (first list: 5 min doubling to 1 h;
-  weekly: 1 h to 24 h) that rebooting does not reset.
+  weekly: 1 h to 24 h) that rebooting does not reset. If a
+  download ever dies for lack of memory for TLS, the board
+  reboots **once** and retries right after booting with a clean
+  heap (DNS pauses ~1 min; the current list stays active; the
+  panel warns before a manual update).
 - **CNAME-cloaking detection**: trackers hiding behind first-party CNAMEs
   are caught by inspecting the response.
 - **DNS-over-TCP** on port 53 for large/truncated answers.
@@ -219,11 +223,15 @@ Written from scratch.
   DoH URL needs no bootstrap lookup. Until the first background
   resolution completes, strict mode answers SERVFAIL and
   non-strict mode falls back to UDP.
-- **Bilingual panel** (🇧🇷/🇺🇸 flags, Portuguese by default), one-click
-  "allow this domain" from recent queries, diagnostics with self-test
-  (Wi-Fi signal, upstream latency, heap, last list update), settings
-  backup export/import as JSON (no passwords inside) and a new-version
-  banner from GitHub releases (never auto-updates).
+- **Bilingual panel** (PT/EN switch, Portuguese by default, red/black
+  dashboard: cards on desktop, list on phones) with protection state,
+  real counters, a 24 h line chart (hourly buckets persisted in NVS
+  with the stats — a crash loses at most the current partial hour),
+  latest blocks (needs the opt-in query log), one-click "allow this
+  domain", diagnostics with self-test (Wi-Fi signal, upstream
+  latency, heap, last list update), settings backup export/import as
+  JSON (no passwords inside) and a new-version banner from GitHub
+  releases (never auto-updates).
 - **Observability**: stats panel, `/healthz`, Prometheus `/metrics`
   (login required), and a recent-queries log that is **off by
   default** for privacy.
@@ -292,7 +300,7 @@ You need a USB **data** cable for the first flash.
 
 ## Install without compiling (pre-release)
 
-⚠️ **v1.1.3 (r24) pre-release in its from-zero test.** Open
+⚠️ **v1.1.3 (r25) pre-release in its from-zero test.** Open
 https://itsnotnilo.github.io/XoAds/ in Chrome/Edge on a computer,
 plug the board in with a USB data cable and click "Install from
 your browser". The Dec 23, 2026 smoke passed
@@ -420,8 +428,13 @@ false positives.
 
 ## Web panel (`http://xoads.local`)
 
-Bilingual (🇧🇷/🇺🇸 flags, Portuguese by default): stats, pause/resume
-(5/30 min), category switches, upstreams, optional DoH with validated
+Bilingual (PT/EN switch, Portuguese by default): protection state
+with real pause countdown, lifetime stats, 24 h queries/blocked line
+chart (real hourly buckets persisted in NVS; before NTP sync the
+panel says so instead of drawing invented data), latest blocks,
+update-list at the top, pause/resume (5/30 min), category switches,
+collapsed Network (IP, Wi-Fi signal, latency, IPv6/Private-DNS
+bypass warning) and collapsed Advanced: upstreams, optional DoH with validated
 TLS (plain-UDP fallback if DoH fails — queries can leak in clear
 text — or "Strict DoH (no fallback)"), blocking mode (null IP or NXDOMAIN), SafeSearch/restricted
 YouTube, anti-rebinding toggle, always-allow / always-block lists,
@@ -468,7 +481,7 @@ a decent USB power supply.
 **How do I upgrade?**
 Do not upgrade to v1.1.1/v1.1.2: those versions have the
 critical panel/setup bug (the panel never loads, so there is no
-OTA either). v1.1.3 (r24) is a site pre-release; boards on
+OTA either). v1.1.3 (r25) is a site pre-release; boards on
 v1.1.0 or older will need
 one USB reflash (OTA cannot move partitions), which erases the
 Wi-Fi settings, the admin password and the blocklist — export a
@@ -534,4 +547,4 @@ tests/test_*.py                   host tests (Python tools)
 
 MIT — see [LICENSE](LICENSE). Use it, modify it, sell it: just keep the copyright notice.
 
-> Note (r24): during a long HTTPS fetch (blocklist download/update check) strict DoH answers SERVFAIL instead of opening a second TLS session (heap); it recovers right after. Known hosts try only their provider roots; a CA rotation outside that list needs a firmware update.
+> Note (r25): during a long HTTPS fetch (blocklist download/update check) strict DoH answers SERVFAIL instead of opening a second TLS session (heap); it recovers right after. Known hosts try only their provider roots; a CA rotation outside that list needs a firmware update.

@@ -10,13 +10,13 @@ por padrão, DNS-over-HTTPS opcional).
 
 Escrito do zero.
 
-> ⚠️ **Pré-release v1.1.3 (r24) — instalador religado em 24/12/2026
+> ⚠️ **Pré-release v1.1.3 (r25) — instalador religado em 24/12/2026
 > para o teste do zero pelo site; não grave a v1.1.1 nem a v1.1.2.**
 > Nessas versões o painel/setup nunca carrega (bug crítico
 > `availableForWrite()` sempre zero). Em 23/12/2026 o smoke em placa
 > real (ESP32-C3 Super Mini) aprovou setup/painel/login, lista de
 > 69.703 domínios, bloqueio, categorias, SafeSearch e OTA; as
-> no teste do zero de 24/12 a r14 instalou/configurou mas a lista completa falhou ao baixar (só semente); a r24 é candidata a corrigir, auditada, mas ainda não
+> no teste do zero de 24/12 a r14 instalou/configurou mas a lista completa falhou ao baixar (só semente); r23/r24 depois baixaram sozinhas do seed-only na bancada, mas a atualização manual com a lista ativa ainda falhou por memória do TLS; a r25 é a candidata a corrigir isso, auditada, mas ainda não
 > foi retestada em placa e a ESP32 clássica nunca foi testada em
 > hardware. Ainda não há release/tag da v1.1.3. Instale pelo site:
 > https://itsnotnilo.github.io/XoAds/ — a lista padrão baixa sozinha
@@ -108,9 +108,9 @@ Escrito do zero.
 > DoH chunked grande demais mantém o sinal TC.
 >
 > **Estado da candidata:** o texto abaixo descreve a v1.1.3
-> (r24), **pré-release instalável pelo site desde 24/12/2026,
+> (r25), **pré-release instalável pelo site desde 24/12/2026,
 > ainda sem release/tag**; o smoke de 23/12/2026 aprovou o núcleo
-> em placa real (ESP32-C3 Super Mini), mas as correções r12–r24
+> em placa real (ESP32-C3 Super Mini), mas as correções r12–r25
 > ainda não foram retestadas em placa e o teste do zero pelo site
 > está em andamento. **A v1.1.1/v1.1.2 não devem ser gravadas**
 > (bug crítico do painel/setup acima).
@@ -155,6 +155,10 @@ Escrito do zero.
   blocklist** no painel — a escolha é permanente. Falhas
   repetidas entram em backoff persistido (primeira lista: 5 min
   dobrando até 1 h; semanal: 1 h até 24 h) que reboot não zera.
+  Se um download morrer por falta de memória pro TLS, a placa
+  reinicia **uma vez** e tenta de novo logo após ligar, com a
+  memória limpa (o DNS pausa ~1 min; a lista atual continua
+  ativa; o painel avisa antes da atualização manual).
 - **Detecção de CNAME cloaking**: rastreador escondido atrás de CNAME de
   primeira parte é pego inspecionando a resposta.
 - **DNS-over-TCP** na porta 53, para respostas grandes/truncadas.
@@ -228,11 +232,16 @@ Escrito do zero.
   de bootstrap. Até a primeira resolução em segundo plano
   terminar, o modo estrito responde SERVFAIL e o não-estrito cai
   pra UDP.
-- **Painel bilíngue** (bandeiras 🇧🇷/🇺🇸, português por padrão), "liberar
-  este domínio" em 1 clique nas consultas recentes, diagnóstico com
-  autoteste (sinal do Wi-Fi, latência do upstream, heap, última
-  atualização da lista), backup das configurações em JSON (sem senhas) e
-  aviso de versão nova das releases do GitHub (nunca atualiza sozinho).
+- **Painel bilíngue** (seletor PT/EN, português por padrão, dashboard
+  vermelho/preto: cartões no PC, lista no celular) com estado da
+  proteção, contadores reais, gráfico de linhas das últimas 24 h
+  (buckets horários persistidos no NVS junto das estatísticas — um
+  crash perde no máximo a hora parcial atual), últimos bloqueios
+  (exige o registro de consultas opt-in), "liberar este domínio" em
+  1 clique, diagnóstico com autoteste (sinal do Wi-Fi, latência do
+  upstream, heap, última atualização da lista), backup das
+  configurações em JSON (sem senhas) e aviso de versão nova das
+  releases do GitHub (nunca atualiza sozinho).
 - **Observabilidade**: painel de estatísticas, `/healthz`, `/metrics`
   (Prometheus, exige login) e log de consultas recentes **desligado
   por padrão** (privacidade).
@@ -302,7 +311,7 @@ Não serve: ESP8266, ESP32-H2 (sem Wi-Fi), módulos de 2 MB.
 
 ## Instalar sem compilar (pré-release)
 
-⚠️ **Pré-release v1.1.3 (r24) em teste do zero.** Abra
+⚠️ **Pré-release v1.1.3 (r25) em teste do zero.** Abra
 https://itsnotnilo.github.io/XoAds/ no Chrome/Edge do computador,
 plugue a plaquinha com cabo USB de dados e clique em "Instalar
 pelo navegador". O smoke de 23/12/2026 aprovou
@@ -433,8 +442,14 @@ lista simples de domínios; `--allow dominio` exclui falsos positivos.
 
 ## Painel web (`http://xoads.local`)
 
-Bilíngue (bandeiras 🇧🇷/🇺🇸, português por padrão): estatísticas,
-pausar/retomar (5/30 min), seletores de categoria, upstreams, DoH
+Bilíngue (seletor PT/EN, português por padrão): estado da proteção
+com contagem real da pausa, estatísticas acumuladas, gráfico de
+linhas consultas/bloqueadas das últimas 24 h (buckets horários reais
+persistidos no NVS; antes do NTP sincronizar o painel avisa em vez
+de desenhar dado inventado), últimos bloqueios, atualizar lista no
+topo, pausar/retomar (5/30 min), seletores de categoria, Rede
+recolhida (IP, sinal do Wi-Fi, latência, aviso de bypass
+IPv6/Private DNS) e Avançado recolhido: upstreams, DoH
 opcional com TLS validado (fallback pra UDP comum se o DoH falhar —
 as consultas podem vazar em claro — ou "DoH estrito (sem
 fallback)"), modo de bloqueio (IP nulo ou NXDOMAIN),
@@ -483,7 +498,7 @@ De qualquer forma, use uma fonte USB decente.
 **Como atualizo?**
 Não atualize para a v1.1.1/v1.1.2: essas versões têm o bug
 crítico do painel/setup (o painel nunca carrega, então nem OTA
-existe). A v1.1.3 (r24) está em pré-release no site; placas na
+existe). A v1.1.3 (r25) está em pré-release no site; placas na
 v1.1.0 ou anterior vão
 precisar regravar uma vez por USB (OTA não move partição), o que
 apaga o Wi-Fi, a senha de administrador e a blocklist — exporte
@@ -550,4 +565,4 @@ tests/test_*.py                   testes de host (ferramentas Python)
 
 MIT — veja [LICENSE](LICENSE). Use, modifique, venda: só mantenha o aviso de copyright.
 
-> Nota (r24): durante fetch HTTPS longo (download da lista/update check) o DoH estrito responde SERVFAIL em vez de abrir segunda sessão TLS (heap); recupera logo depois. Host conhecido tenta só raízes do provedor; rotação de CA fora da lista exige firmware novo.
+> Nota (r25): durante fetch HTTPS longo (download da lista/update check) o DoH estrito responde SERVFAIL em vez de abrir segunda sessão TLS (heap); recupera logo depois. Host conhecido tenta só raízes do provedor; rotação de CA fora da lista exige firmware novo.
