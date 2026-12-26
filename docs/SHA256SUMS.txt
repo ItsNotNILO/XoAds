@@ -2,6 +2,6 @@
 # Do NOT flash v1.1.1/v1.1.2 (critical panel/setup bug).
 #   sha256sum -c SHA256SUMS.txt        (Linux/macOS, in docs/)
 #   certutil -hashfile <file> SHA256   (Windows, compare by eye)
-843ba88ef176fddcc3570351e0ee6bfa2a1a9a8417fac163a3f500addcf73af5  firmware/XoAds-v1.1.3-ESP32-factory.bin
-fd84728ae66fdc58d82987a7f0aa3a497921112f8f090e4416daa139676f873e  firmware/XoAds-v1.1.3-ESP32-C3-factory.bin
+3b26aa2a97e8308d79d13079a117df504a051c1a0a89b5e1a474df1e167391dd  firmware/XoAds-v1.1.3-ESP32-factory.bin
+cab844b1b1212306378d567ffad916184ba3345093c33bc9c878c3f1b03fb959  firmware/XoAds-v1.1.3-ESP32-C3-factory.bin
 99ec26d5f6c227bcbe98b545e0e1d459b505ec29173ddf3588ad1fc10623ccc7  blocklist.bin

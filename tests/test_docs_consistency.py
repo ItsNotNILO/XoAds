@@ -73,8 +73,8 @@ class TestInstallerRelitPreRelease(unittest.TestCase):
         self.assertIn('<esp-web-install-button manifest="manifest.json">',
                       site)
         self.assertIn("vendor/esp-web-tools-10.5.2/install-button.js", site)
-        for text in ("Pré-release v1.1.3 (r23)",
-                     "Pre-release v1.1.3 (r23)",
+        for text in ("Pré-release v1.1.3 (r24)",
+                     "Pre-release v1.1.3 (r24)",
                      "Não grave a v1.1.1 nem a v1.1.2",
                      "Do not flash v1.1.1 or v1.1.2"):
             self.assertIn(text, site)
