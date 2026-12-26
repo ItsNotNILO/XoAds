@@ -12,13 +12,13 @@ default, DNS-over-HTTPS optional).
 
 Written from scratch.
 
-> ⚠️ **v1.1.3 (r20) pre-release — installer relit on 2026-12-24 for
+> ⚠️ **v1.1.3 (r21) pre-release — installer relit on 2026-12-24 for
 > the from-zero browser-install test; do not flash v1.1.1 or v1.1.2.**
 > In those versions the panel/setup never loads (critical
 > `availableForWrite()` always-zero bug). On Dec 23, 2026 the
 > real-board smoke (ESP32-C3 Super Mini) passed setup/panel/login,
 > the 69,703-domain list, blocking, categories, SafeSearch and OTA;
-> in the Dec 24 from-zero test r14 installed/configured but the full list failed to download (seed only); r20 is a candidate fix, audited, but has not been
+> in the Dec 24 from-zero test r14 installed/configured but the full list failed to download (seed only); r21 is a candidate fix, audited, but has not been
 > board-retested yet and the classic ESP32 has never been
 > hardware-tested. There is no v1.1.3 release/tag yet. Install from
 > the site: https://itsnotnilo.github.io/XoAds/ — the default list
@@ -103,10 +103,10 @@ Written from scratch.
 > (TCP) instead of leaking to plaintext upstream in non-strict
 > mode, and a too-big chunked DoH answer keeps its TC signal.
 >
-> **Candidate status:** the text below describes v1.1.3 (r20),
+> **Candidate status:** the text below describes v1.1.3 (r21),
 > a **pre-release installable from the site since 2026-12-24,
 > with no release/tag yet**; the Dec 23, 2026 smoke passed the
-> core on real hardware (ESP32-C3 Super Mini), but the r12–r20
+> core on real hardware (ESP32-C3 Super Mini), but the r12–r21
 > fixes are not board-retested yet and the from-zero
 > browser-install test is in progress. **v1.1.1/v1.1.2 must not be
 > flashed** (critical panel/setup bug above).
@@ -292,7 +292,7 @@ You need a USB **data** cable for the first flash.
 
 ## Install without compiling (pre-release)
 
-⚠️ **v1.1.3 (r20) pre-release in its from-zero test.** Open
+⚠️ **v1.1.3 (r21) pre-release in its from-zero test.** Open
 https://itsnotnilo.github.io/XoAds/ in Chrome/Edge on a computer,
 plug the board in with a USB data cable and click "Install from
 your browser". The Dec 23, 2026 smoke passed
@@ -468,7 +468,7 @@ a decent USB power supply.
 **How do I upgrade?**
 Do not upgrade to v1.1.1/v1.1.2: those versions have the
 critical panel/setup bug (the panel never loads, so there is no
-OTA either). v1.1.3 (r20) is a site pre-release; boards on
+OTA either). v1.1.3 (r21) is a site pre-release; boards on
 v1.1.0 or older will need
 one USB reflash (OTA cannot move partitions), which erases the
 Wi-Fi settings, the admin password and the blocklist — export a
