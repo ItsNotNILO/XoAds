@@ -55,7 +55,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 .noport-actions .retry{background:var(--acc);color:#fff}
 </style>
 <!-- Installer relit 2026-12-24 by Danilo's order for the from-zero
-     bench test: v1.1.3 r14 pre-release, esp-web-tools 10.5.2 vendored
+     bench test: v1.1.3 r20 pre-release, esp-web-tools 10.5.2 vendored
      locally (Apache-2.0, no CDN), manifest + factory bins + blocklist.bin.
      v1.1.1/v1.1.2 remain do-not-flash (panel bug). No release/tag yet. -->
 <script type="module" src="vendor/esp-web-tools-10.5.2/install-button.js"></script>
@@ -75,11 +75,11 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </header>
 
 <div class="hero">
-  <span class="badge" data-i18n-html="badge">⚠️ Pré-release v1.1.3 (r14) — instalador religado para teste do zero</span>
+  <span class="badge" data-i18n-html="badge">⚠️ Pré-release v1.1.3 (r20) — instalador religado para teste do zero</span>
   <h1 data-i18n-html="h1">Anúncio na casa inteira? Xô.</h1>
   <p data-i18n-html="sub">Uma plaquinha ESP32 vira o DNS da sua rede e tende a bloquear anúncios e rastreadores em celular, TV, PC e apps — quando eles vêm de domínios separados do conteúdo e os aparelhos usam esse DNS. Sem instalar bloqueador em cada aparelho.</p>
   <p id="pun" hidden><em>“Xô” is Portuguese for “shoo!” — as in “shoo, ads!”</em></p>
-  <div class="warn" role="alert" data-i18n-html="suspended"><b>⚠️ Pré-release em teste — leia antes de gravar.</b> O instalador voltou em 24/12/2026 com a <b>v1.1.3 (r14)</b> para o teste do zero pelo site: em 23/12 o smoke em placa real (ESP32-C3 Super Mini) aprovou setup/painel/login, lista de 69.703 domínios, bloqueio, categorias, SafeSearch e OTA, e as correções pós-smoke foram auditadas, mas <b>a r14 ainda não foi retestada em placa</b> e a ESP32 clássica nunca foi testada em hardware. Trate como pré-release. <b>Não grave a v1.1.1 nem a v1.1.2</b>: elas têm o bug crítico do painel/setup que nunca carrega. Já gravou uma delas? Recuperação é regravar por aqui/USB (sem OTA, pois não há login).</div>
+  <div class="warn" role="alert" data-i18n-html="suspended"><b>⚠️ Pré-release em teste — leia antes de gravar.</b> O instalador voltou em 24/12/2026 com a <b>v1.1.3 (r20)</b> para repetir o teste do zero pelo site: no teste de 24/12 com a r14 a lista completa falhou ao baixar (só a semente ficou ativa) e a r20 é candidata a corrigir isso, ainda sem reteste em placa; em 23/12 o smoke em placa real (ESP32-C3 Super Mini) aprovou setup/painel/login, lista de 69.703 domínios, bloqueio, categorias, SafeSearch e OTA, e as correções pós-smoke foram auditadas, mas <b>a r20 ainda não foi retestada em placa</b> e a ESP32 clássica nunca foi testada em hardware. Trate como pré-release. <b>Não grave a v1.1.1 nem a v1.1.2</b>: elas têm o bug crítico do painel/setup que nunca carrega. Já gravou uma delas? Recuperação é regravar por aqui/USB (sem OTA, pois não há login).</div>
   <div class="cta">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate" data-i18n-html="install">Instalar pelo navegador</button>
@@ -95,8 +95,8 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
   <h2 data-i18n-html="states_t">Três estados, sem misturar</h2>
   <p data-i18n-html="states_i">Pra não confundir o que existe com o que está em revisão ou é só plano, esta página rotula tudo em três estados — em português e em inglês, com o mesmo conteúdo:</p>
   <div class="grid">
-    <div class="card today"><h3 data-i18n-html="st1_t">🟡 Hoje: pré-release v1.1.3 (r14) em teste do zero</h3> <p data-i18n-html="st1">O instalador foi religado em 24/12/2026 com a v1.1.3 (r14) para o teste do zero pelo site. O smoke de 23/12 aprovou setup/painel/bloqueio/OTA numa ESP32-C3 Super Mini; as correções pós-smoke (r12–r14) foram auditadas, mas ainda não retestadas em placa. <b>Pré-release:</b> pode ter defeito que só a bancada revela. As v1.1.1/v1.1.2 continuam proibidas (bug do painel).</p></div>
-    <div class="card candidate"><h3 data-i18n-html="st2_t">🟡 Candidata: v1.1.3 (r14, pré-release)</h3> <p data-i18n-html="st2">A v1.1.3 (r14) está instalável nesta página como <b>pré-release em teste</b>, ainda sem release/tag no GitHub. Falta o teste do zero pelo site, o reteste das correções pós-smoke e a ESP32 clássica em placa real.</p></div>
+    <div class="card today"><h3 data-i18n-html="st1_t">🟡 Hoje: pré-release v1.1.3 (r20) em teste do zero</h3> <p data-i18n-html="st1">O instalador foi religado em 24/12/2026 com a v1.1.3 (r20) para o teste do zero pelo site. O smoke de 23/12 aprovou setup/painel/bloqueio/OTA numa ESP32-C3 Super Mini; as correções pós-smoke (r12–r20) foram auditadas, mas ainda não retestadas em placa. <b>Pré-release:</b> pode ter defeito que só a bancada revela. As v1.1.1/v1.1.2 continuam proibidas (bug do painel).</p></div>
+    <div class="card candidate"><h3 data-i18n-html="st2_t">🟡 Candidata: v1.1.3 (r20, pré-release)</h3> <p data-i18n-html="st2">A v1.1.3 (r20) está instalável nesta página como <b>pré-release em teste</b>, ainda sem release/tag no GitHub. Falta o teste do zero pelo site, o reteste das correções pós-smoke e a ESP32 clássica em placa real.</p></div>
     <div class="card future"><h3 data-i18n-html="st3_t">🔵 Plano futuro: modos seguro e capacidade</h3> <p data-i18n-html="st3">Ideia em estudo, <b>sem data e sem promessa</b> de implementação: um <b>modo seguro</b> (prioridade: não deixar a casa sem resolver nomes; risco: disparo falso relaxar a proteção sem necessidade) e um <b>modo capacidade</b> (prioridade: lista maior, estimativa corrigida de <b>~115–124 mil</b> domínios, <b>não medida</b> em placa). Detalhes e desvantagens na seção própria, mais abaixo.</p></div>
   </div>
 </section>
@@ -124,7 +124,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </section>
 
 <section id="passo-a-passo">
-<p class="warn" data-i18n-html="steps_warn"><b>⚠️ Pré-release:</b> siga o passo a passo sabendo que a r14 ainda está em teste do zero. Não grave a v1.1.1 nem a v1.1.2.</p>
+<p class="warn" data-i18n-html="steps_warn"><b>⚠️ Pré-release:</b> siga o passo a passo sabendo que a r20 ainda está em teste do zero. Não grave a v1.1.1 nem a v1.1.2.</p>
 
   <h2 data-i18n-html="steps_t">Passo a passo</h2>
   <h3 data-i18n-html="s1_t">Passo 1 — Gravar a plaquinha pelo navegador</h3>
@@ -157,7 +157,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
     <div class="card"><h3 data-i18n-html="f_safe_t">SafeSearch + YouTube restrito</h3> <p data-i18n-html="f_safe">Interruptor que força SafeSearch nos buscadores suportados e o modo restrito do YouTube, reescrevendo só os hosts reais de busca/vídeo (não Gmail/Drive). Ligar a categoria Adulto também força isso. A lista de “permitir sempre” <b>não</b> vence o SafeSearch. E atenção: forçar SafeSearch não transforma a rede em controle parental completo — app com DNS próprio ou VPN contorna, como qualquer filtro por DNS.</p></div>
     <div class="card"><h3 data-i18n-html="f_pause_t">Pausar por 5 ou 30 minutos</h3> <p data-i18n-html="f_pause">Botões no painel pausam a proteção por 5 ou 30 min (ou até retomar manualmente) — útil pra testar se um site quebrou por causa do bloqueio. Pausar pausa o conjunto: bloqueio, categorias, SafeSearch e proteção contra rebinding. Durante a pausa, anúncio passa. <b>Ressalva do cache:</b> respostas reais obtidas durante a pausa podem ficar no cache da plaquinha (e no do aparelho) e continuar valendo depois de retomar, até o TTL daquela resposta expirar — ou seja, anúncio pode passar um tempo após o fim da pausa, sem a proteção estar presa pausada.</p></div>
     <div class="card"><h3 data-i18n-html="f_allow_t">Permitir sempre (allowlist) e bloquear sempre</h3> <p data-i18n-html="f_allow">Se um domínio legítimo cair no bloqueio, libere em 1 clique nas consultas recentes (o log de consultas é opcional e vem desligado, por privacidade) ou cadastre em “Permitir sempre”. A allowlist vence bloqueio e categorias, mas não o SafeSearch. “Bloquear sempre” faz o inverso pros domínios que você escolher.</p></div>
-    <div class="card"><h3 data-i18n-html="f_list_t">Atualizar a lista de bloqueio</h3> <p data-i18n-html="f_list">Por padrão a placa baixa a lista sozinha na primeira configuração e atualiza semanalmente da URL padrão <code>https://itsnotnilo.github.io/XoAds/blocklist.bin</code> (phone-home divulgado; limpe a URL no painel pra desligar — lista enviada à mão nunca é sobrescrita sozinha). Caminhos manuais: enviar um novo <code>blocklist.bin</code> pelo painel; colar uma URL HTTPS pública cujo certificado encadeie numa das <b>raízes de CA embutidas</b> no firmware (DigiCert G2/G3, ISRG Root X1/Let's Encrypt, GTS Root R1, GlobalSign R3 e Sectigo R46 — <code>http://</code>, certificado próprio e CA pública fora dessa lista são recusados, mesmo sendo uma CA conhecida) e clicar em “Atualizar blocklist agora”; ou salvar essa URL pra atualização automática semanal — ela só roda com a placa no Wi-Fi, relógio sincronizado via NTP e mais de ~10 min ligada desde o boot; sem NTP válido, a checagem semanal não dispara e a lista fica como está. A lista nova é validada (formato, CRC e ordenação) e escrita no slot inativo (A/B): se algo falhar no meio, a lista ativa anterior é mantida. <b>Capacidade atual: até 72.000 domínios</b> — limite do firmware; placa com flash maior não aumenta esse teto nesta versão, e listas gigantes (200 mil+) não cabem inteiras.</p></div>
+    <div class="card"><h3 data-i18n-html="f_list_t">Atualizar a lista de bloqueio</h3> <p data-i18n-html="f_list">Por padrão a placa baixa a lista sozinha na primeira configuração e atualiza semanalmente da URL padrão <code>https://itsnotnilo.github.io/XoAds/blocklist.bin</code> (phone-home divulgado; limpe a URL no painel pra desligar — lista enviada à mão nunca é sobrescrita sozinha). Caminhos manuais: enviar um novo <code>blocklist.bin</code> pelo painel; colar uma URL HTTPS pública cujo certificado encadeie numa das <b>raízes de CA embutidas</b> no firmware (DigiCert G2/G3, ISRG Root X1/X2 e Root YR/YE (Let's Encrypt), GTS Root R1, GlobalSign R3 e Sectigo R46 — <code>http://</code>, certificado próprio e CA pública fora dessa lista são recusados, mesmo sendo uma CA conhecida) e clicar em “Atualizar blocklist agora”; ou salvar essa URL pra atualização automática semanal — ela só roda com a placa no Wi-Fi, relógio sincronizado via NTP e mais de ~10 min ligada desde o boot; sem NTP válido, a checagem semanal não dispara e a lista fica como está. A lista nova é validada (formato, CRC e ordenação) e escrita no slot inativo (A/B): se algo falhar no meio, a lista ativa anterior é mantida. <b>Capacidade atual: até 72.000 domínios</b> — limite do firmware; placa com flash maior não aumenta esse teto nesta versão, e listas gigantes (200 mil+) não cabem inteiras.</p></div>
     <div class="card"><h3 data-i18n-html="f_ota_t">Atualizar o firmware (OTA)</h3> <p data-i18n-html="f_ota">Depois da primeira gravação, atualização é pelo painel (<b>Sistema → Atualizar firmware</b>), sem cabo: o OTA exige login e recusa downgrade, imagem inválida e <b>imagem factory</b> (a factory é só pro instalador/USB; no OTA vai a imagem de app/OTA da release). O rollback tem janela: a imagem nova só é marcada válida depois de ~1 min saudável ligada; se ela entrar em loop de falha <b>antes</b> disso, tende a voltar pra anterior — depois de marcada válida, não há rollback automático. <b>Mas o OTA não tem assinatura criptográfica</b>: quem tiver a senha de administrador consegue instalar firmware — proteja essa senha e não exponha o painel à internet.</p></div>
   </div>
   <h3 data-i18n-html="f_more_t">E mais, no desenho atual</h3> <p data-i18n-html="f_more">Cache de respostas pra rede não ficar lenta; DNS-over-TCP pra respostas grandes; detecção de rastreador escondido atrás de CNAME; proteção contra DNS rebinding (resposta pública apontando pra IP privado é barrada, com exceções exatas que você cadastrar); DoH opcional com TLS validado contra as raízes de CA embutidas no firmware (provedor cuja CA não está nessa lista não conecta; se o DoH falhar, o padrão é cair pra UDP comum — consulta pode vazar em claro — ou ative o “DoH estrito” pra falha virar erro); backup das configurações em JSON, sem senhas; aviso de versão nova ao abrir o painel (a checagem roda ao abrir o painel, com Wi-Fi/internet e relógio sincronizado, no máximo a cada 6 h após uma checagem com sucesso; sem isso o aviso pode não aparecer — e ele só avisa, não atualiza sozinho).</p>
@@ -184,7 +184,7 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 
 <section id="candidata-futuro">
   <h2 data-i18n-html="fut_t">Estado da candidata e plano futuro</h2>
-  <div class="card candidate"><h3 data-i18n-html="fut_c_t">🟡 Candidata v1.1.3 (r14) — pré-release em teste</h3> <p data-i18n-html="fut_c">Status, sem enfeite: <b>pré-release instalável nesta página desde 24/12/2026, ainda sem release/tag</b>; smoke de 23/12 aprovou setup/painel/bloqueio/OTA na C3; correções pós-smoke auditadas, aguardando teste do zero e reteste em placa. Clássica sem teste em hardware.</p></div>
+  <div class="card candidate"><h3 data-i18n-html="fut_c_t">🟡 Candidata v1.1.3 (r20) — pré-release em teste</h3> <p data-i18n-html="fut_c">Status, sem enfeite: <b>pré-release instalável nesta página desde 24/12/2026, ainda sem release/tag</b>; smoke de 23/12 aprovou setup/painel/bloqueio/OTA na C3; correções pós-smoke auditadas, aguardando teste do zero e reteste em placa. Clássica sem teste em hardware.</p></div>
   <h3 data-i18n-html="fut_p_t">🔵 Plano futuro — modos seguro e capacidade (em estudo)</h3> <p data-i18n-html="fut_p_i">Isto é plano, não recurso: pode mudar de desenho, pode não sair, e não tem data. A ideia é deixar a pessoa escolher a prioridade, sabendo o preço de cada uma:</p>
   <div class="grid">
     <div class="card future"><h3 data-i18n-html="fut_safe_t">Modo seguro — prioridade: a casa não ficar sem internet</h3> <p data-i18n-html="fut_safe"><b>Vantagem esperada:</b> se algo der errado (placa, lista ou rede), o sistema tenderia a relaxar a proteção em vez de deixar a casa sem resolver nomes. <b>Desvantagens:</b> o risco central é <b>disparo falso</b> — ele concluir que há problema quando não há, relaxar sem necessidade e deixar anúncio passar nesse período; e uma postura mais conservadora pode significar teto de lista menor ou bloqueio menos agressivo. Quanto disso se confirma, só teste em placa real diria.</p></div>
@@ -193,10 +193,10 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </section>
 
 <section id="sha256">
-  <h2 data-i18n-html="hash_t">Hashes SHA256 da pré-release v1.1.3 (r14)</h2> <p data-i18n-html="hash_i">Hashes das imagens factory <b>v1.1.3 (r14)</b> que o instalador grava, e da lista padrão. Confira antes de confiar.</p>
+  <h2 data-i18n-html="hash_t">Hashes SHA256 da pré-release v1.1.3 (r20)</h2> <p data-i18n-html="hash_i">Hashes das imagens factory <b>v1.1.3 (r20)</b> que o instalador grava, e da lista padrão. Confira antes de confiar.</p>
   <ul class="hashlist">
-    <li><span data-i18n-html="hash_classic">ESP32 clássica</span> — <code>XoAds-v1.1.3-ESP32-factory.bin</code><br><code class="hash">1b290db5cfaeb3dd6cdf086357b77cd8100016faf96e97035125f532359f5643</code></li>
-    <li>ESP32-C3 — <code>XoAds-v1.1.3-ESP32-C3-factory.bin</code><br><code class="hash">8705546579f18e19d0a78067d916f8f03927c1184f9d54de0c189e045d35b722</code></li>
+    <li><span data-i18n-html="hash_classic">ESP32 clássica</span> — <code>XoAds-v1.1.3-ESP32-factory.bin</code><br><code class="hash">190dce0a1cd2b9ee96b155f61947a51336e739c07237ffc144a688a62e456a95</code></li>
+    <li>ESP32-C3 — <code>XoAds-v1.1.3-ESP32-C3-factory.bin</code><br><code class="hash">5df358d618a12975c94aa33102acd6ba67bacf79ecef77e2430e0a7f3d8bfade</code></li>
   </ul>
   <ul class="hashlist"><li>Blocklist padrão (69.703 domínios) — <code>blocklist.bin</code><br><code class="hash">99ec26d5f6c227bcbe98b545e0e1d459b505ec29173ddf3588ad1fc10623ccc7</code></li></ul>
   <p><a class="btn alt" href="SHA256SUMS.txt" data-i18n-html="hash_dl">Baixar SHA256SUMS.txt</a></p>
@@ -207,13 +207,13 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
   <details><summary data-i18n-html="q1">Atrapalha jogos online ou downloads?</summary><p data-i18n-html="a1">Não. O Xô Ads só responde qual é o endereço dos sites — ele não carrega teu tráfego. Ping, partida e velocidade de download ficam intocados. O DNS só entra na abertura do jogo e no login. Única exceção: se você ligar a categoria 🎮 <b>Jogos</b> no painel, ela bloqueia plataformas e jogos online de propósito — é pra quem quer travar jogo na rede, não um efeito colateral.</p></details>
   <details><summary data-i18n-html="q3">E se a plaquinha cair?</summary><p data-i18n-html="a3">Se travar, o watchdog tende a reiniciar ela em ~30 s. Se ela ficar fora (energia, tomada) e for o único DNS, a casa parece ficar sem internet. Um DNS secundário opcional no roteador (9.9.9.9 ou 1.1.1.1) mantém a casa online nesse caso — ao custo de alguns anúncios poderem vazar por ele no uso normal. Veja o passo 3.</p></details>
   <details><summary data-i18n-html="q4">Precisa deixar um PC ligado?</summary><p data-i18n-html="a4">Não: só a plaquinha numa fonte USB, com consumo esperado em torno de 0,5 W (ainda não medido em placa real). O PC só entra na primeira gravação e, se quiser, pra baixar a blocklist do kit.</p></details>
-  <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Parcialmente. Em 23/12/2026, numa ESP32-C3 Super Mini, setup/painel/lista/bloqueio/categorias/SafeSearch/OTA funcionaram. A r14 (correções pós-smoke auditadas) está em teste do zero pelo site desde 24/12; comportamento prolongado e a clássica ainda faltam. Pré-release.</p></details>
+  <details><summary data-i18n-html="q5">Já foi testado em placa de verdade?</summary><p data-i18n-html="a5">Parcialmente. Em 23/12/2026, numa ESP32-C3 Super Mini, setup/painel/lista/bloqueio/categorias/SafeSearch/OTA funcionaram. No teste do zero de 24/12 a r14 instalou e configurou, mas a lista completa falhou ao baixar; a r20 corrige e aguarda repetir o teste; comportamento prolongado e a clássica ainda faltam. Pré-release.</p></details>
   <details><summary data-i18n-html="q6">Como atualizo?</summary><p data-i18n-html="a6">Quem está na v1.1.3 atualiza pelo painel (OTA). Não atualize para a v1.1.1/v1.1.2 (bug do painel); quem gravou uma delas recupera regravando por esta página/USB.</p></details>
   <details><summary data-i18n-html="q7">Um site legítimo quebrou. E agora?</summary><p data-i18n-html="a7">Pause a proteção por 5 min no painel e recarregue o site (se não voltar na hora, pode ser cache do aparelho da resposta bloqueada — espere ~1 min e recarregue): se voltar, era o bloqueio. Aí libere o domínio em “Permitir sempre” (ou em 1 clique nas consultas recentes, se o log estiver ligado) e retome a proteção. Depois de retomar, respostas reais em cache (da plaquinha ou do aparelho) podem valer até o TTL expirar, então anúncio pode passar um tempo — isso não quer dizer que a pausa ficou presa. Se não voltar nem pausado, o problema provavelmente é outro (DNS do aparelho, IPv6, o próprio site).</p></details>
 </section>
 
 <footer>
-  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.1.3 (r14) em teste do zero desde 24/12/2026 · Não grave v1.1.1/v1.1.2 · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
+  <p data-i18n-html="foot">Projeto de <a href="https://github.com/ItsNotNILO">ItsNotNILO</a> · Código aberto (MIT) no <a href="https://github.com/ItsNotNILO/XoAds">GitHub</a> · Pré-release v1.1.3 (r20) em teste do zero desde 24/12/2026 · Não grave v1.1.1/v1.1.2 · Modos seguro/capacidade são plano futuro, sem data nem promessa.</p>
 </footer>
 </main>
 <dialog id="noport" aria-labelledby="noport-title" aria-describedby="noport-body">
@@ -228,8 +228,8 @@ dialog#noport::backdrop{background:rgba(2,6,23,.72)}
 </dialog>
 <script>
 const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num ESP32"},en:{
-"badge": "⚠️ Pre-release v1.1.3 (r14) — installer relit for the from-zero test",
-"suspended": "<b>⚠️ Pre-release under test — read before flashing.</b> The installer returned on Dec 24, 2026 with <b>v1.1.3 (r14)</b> for the from-zero browser-install test: on Dec 23 the real-board smoke (ESP32-C3 Super Mini) passed setup/panel/login, the 69,703-domain list, blocking, categories, SafeSearch and OTA, and the post-smoke fixes were audited, but <b>r14 has not been board-retested yet</b> and the classic ESP32 has never been hardware-tested. Treat it as a pre-release. <b>Do not flash v1.1.1 or v1.1.2</b>: they have the critical panel/setup bug that never loads. Already flashed one? Recovery is reflashing from here/USB (no OTA, there is no login).",
+"badge": "⚠️ Pre-release v1.1.3 (r20) — installer relit for the from-zero test",
+"suspended": "<b>⚠️ Pre-release under test — read before flashing.</b> The installer returned on Dec 24, 2026 with <b>v1.1.3 (r20)</b> to repeat the from-zero browser-install test: in the Dec 24 r14 test the full list failed to download (seed only) and r20 is a candidate fix for that, not yet board-retested; on Dec 23 the real-board smoke (ESP32-C3 Super Mini) passed setup/panel/login, the 69,703-domain list, blocking, categories, SafeSearch and OTA, and the post-smoke fixes were audited, but <b>r20 has not been board-retested yet</b> and the classic ESP32 has never been hardware-tested. Treat it as a pre-release. <b>Do not flash v1.1.1 or v1.1.2</b>: they have the critical panel/setup bug that never loads. Already flashed one? Recovery is reflashing from here/USB (no OTA, there is no login).",
 "h1": "Ads all over the house? Shoo.",
 "sub": "A tiny ESP32 board becomes your network's DNS and tends to block ads and trackers on phones, TVs, PCs and apps — when they come from domains separate from the content and the devices actually use this DNS. No blocker to install on each device.",
 "install": "Install from your browser",
@@ -238,10 +238,10 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "installnote": "Plug the board in over USB with a data cable, click, and flash from Chrome/Edge. After the first setup, the full blocklist downloads by itself on first setup (default URL, phone-home disclosed in the panel; clear the URL to opt out) — until it lands only a slim seed list blocks.",
 "states_t": "Three states, kept separate",
 "states_i": "So what exists doesn't get mixed up with what is under review or just a plan, this page labels everything in three states — in Portuguese and in English, with the same content:",
-"st1_t": "🟡 Today: v1.1.3 (r14) pre-release, from-zero test",
-"st1": "The installer was relit on Dec 24, 2026 with v1.1.3 (r14) for the from-zero browser-install test. The Dec 23 smoke passed setup/panel/blocking/OTA on an ESP32-C3 Super Mini; the post-smoke fixes (r12–r14) were audited but not board-retested yet. <b>Pre-release:</b> it may carry a defect only the bench reveals. v1.1.1/v1.1.2 remain do-not-flash (panel bug).",
-"st2_t": "🟡 Candidate: v1.1.3 (r14, pre-release)",
-"st2": "v1.1.3 (r14) is installable on this page as a <b>pre-release under test</b>, with no GitHub release/tag yet. Still pending: the from-zero browser-install test, board retest of the post-smoke fixes, and the classic ESP32 on real hardware.",
+"st1_t": "🟡 Today: v1.1.3 (r20) pre-release, from-zero test",
+"st1": "The installer was relit on Dec 24, 2026 with v1.1.3 (r20) for the from-zero browser-install test. The Dec 23 smoke passed setup/panel/blocking/OTA on an ESP32-C3 Super Mini; the post-smoke fixes (r12–r20) were audited but not board-retested yet. <b>Pre-release:</b> it may carry a defect only the bench reveals. v1.1.1/v1.1.2 remain do-not-flash (panel bug).",
+"st2_t": "🟡 Candidate: v1.1.3 (r20, pre-release)",
+"st2": "v1.1.3 (r20) is installable on this page as a <b>pre-release under test</b>, with no GitHub release/tag yet. Still pending: the from-zero browser-install test, board retest of the post-smoke fixes, and the classic ESP32 on real hardware.",
 "st3_t": "🔵 Future plan: safe and capacity modes",
 "st3": "An idea under study, with <b>no date and no promise</b> it will be implemented: a <b>safe mode</b> (priority: not taking the house offline; risk: a false trigger relaxing protection unnecessarily) and a <b>capacity mode</b> (priority: a bigger list, corrected estimate of <b>~115k–124k</b> domains, <b>not measured</b> on a board). Details and downsides in their own section below.",
 "what_t": "What it is, in plain language",
@@ -262,7 +262,7 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "board1": "<b>Recommended: ESP32-C3 Super Mini</b> (4 MB flash). Price reference seen on Shopee Brazil in Dec/2026: ~R$ 24.90 — prices change, check before buying.",
 "board2": "<b>Also works: classic ESP32</b> (e.g. DevKit) with 4 MB flash and Wi-Fi — it builds, but has not been tested on real hardware yet; only the C3 Super Mini has, so far. In v1.1.3, ESP32-S3 is not supported; ESP8266, ESP32-H2 (no Wi-Fi) and 2 MB modules don't work for this firmware.",
 "board3": "You also need a <b>USB data cable</b> for the first flash (a charge-only cable can't talk to the computer) and, afterwards, a USB power supply to keep the board on near the router, with good 2.4 GHz Wi-Fi signal.",
-"steps_warn": "<b>⚠️ Pre-release:</b> follow the steps knowing r14 is still in its from-zero test. Do not flash v1.1.1 or v1.1.2.",
+"steps_warn": "<b>⚠️ Pre-release:</b> follow the steps knowing r20 is still in its from-zero test. Do not flash v1.1.1 or v1.1.2.",
 "steps_t": "Step by step",
 "s1_t": "Step 1 — Flash the board from your browser",
 "s1a": "Open this page in <b>Chrome or Edge on a computer</b> (flashing uses Web Serial; don't count on Firefox/Safari, and in Brave it may not work). The page must be on HTTPS — the published one is.",
@@ -294,7 +294,7 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "f_allow_t": "Always allow (allowlist) and always block",
 "f_allow": "If a legitimate domain gets blocked, allow it in one click from recent queries (the query log is optional and off by default, for privacy) or add it under “Always allow”. The allowlist wins over blocking and categories, but not over SafeSearch. “Always block” does the reverse for domains you choose.",
 "f_list_t": "Updating the blocklist",
-"f_list": "By default the board downloads the list by itself on first setup and updates weekly from the default URL <code>https://itsnotnilo.github.io/XoAds/blocklist.bin</code> (disclosed phone-home; clear the URL in the panel to turn it off — a manually uploaded list is never silently replaced). Manual paths: upload a new <code>blocklist.bin</code> in the panel; paste a public HTTPS URL whose certificate chains to one of the <b>root CAs embedded</b> in the firmware (DigiCert G2/G3, ISRG Root X1/Let's Encrypt, GTS Root R1, GlobalSign R3 and Sectigo R46 — <code>http://</code>, self-signed certs and public CAs outside that list are refused, even well-known ones) and click “Update blocklist now”; or save that URL for weekly auto-update — it only runs with the board on Wi-Fi, an NTP-synced clock and more than ~10 min of uptime since boot; without valid NTP, the weekly check doesn't fire and the list stays as it is. The new list is validated (format, CRC and ordering) and written to the inactive slot (A/B): if something fails midway, the previous active list is kept. <b>Current capacity: up to 72,000 domains</b> — a firmware limit; a board with bigger flash doesn't raise that ceiling in this version, and giant lists (200k+) don't fit whole.",
+"f_list": "By default the board downloads the list by itself on first setup and updates weekly from the default URL <code>https://itsnotnilo.github.io/XoAds/blocklist.bin</code> (disclosed phone-home; clear the URL in the panel to turn it off — a manually uploaded list is never silently replaced). Manual paths: upload a new <code>blocklist.bin</code> in the panel; paste a public HTTPS URL whose certificate chains to one of the <b>root CAs embedded</b> in the firmware (DigiCert G2/G3, ISRG Root X1/X2 and Root YR/YE (Let's Encrypt), GTS Root R1, GlobalSign R3 and Sectigo R46 — <code>http://</code>, self-signed certs and public CAs outside that list are refused, even well-known ones) and click “Update blocklist now”; or save that URL for weekly auto-update — it only runs with the board on Wi-Fi, an NTP-synced clock and more than ~10 min of uptime since boot; without valid NTP, the weekly check doesn't fire and the list stays as it is. The new list is validated (format, CRC and ordering) and written to the inactive slot (A/B): if something fails midway, the previous active list is kept. <b>Current capacity: up to 72,000 domains</b> — a firmware limit; a board with bigger flash doesn't raise that ceiling in this version, and giant lists (200k+) don't fit whole.",
 "f_ota_t": "Updating the firmware (OTA)",
 "f_ota": "After the first flash, updates go through the panel (<b>System → Update firmware</b>), no cable: OTA requires login and refuses downgrades, invalid images and <b>factory images</b> (the factory image is only for the installer/USB; OTA takes the release's app/OTA image). Rollback has a window: the new image is only marked valid after ~1 healthy minute running; if it gets stuck in a failure loop <b>before</b> that, it tends to roll back to the previous one — once marked valid, there is no automatic rollback. <b>But OTA has no cryptographic signature</b>: whoever holds the admin password can install firmware — protect that password and don't expose the panel to the internet.",
 "f_more_t": "And more, in the current design",
@@ -312,7 +312,7 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "lim6": "<b>Wi-Fi password stored without flash encryption</b>, and the setup access-point password is public: anyone with physical access to the board/flash, or in range during the setup/recovery window, has an advantage. Set up quickly, near the board, and treat physical access as access to the settings.",
 "lim7": "<b>2.4 GHz Wi-Fi only</b>, with cheap-board performance: cache and concurrent-query limits exist so it doesn't become a bottleneck in a typical home, but a very large network or very heavy use can hit those limits — measured on hardware in the Dec 23, 2026 smoke (per-client cap recalibrated after it).",
 "fut_t": "Candidate status and future plan",
-"fut_c_t": "🟡 v1.1.3 (r14) candidate — pre-release under test",
+"fut_c_t": "🟡 v1.1.3 (r20) candidate — pre-release under test",
 "fut_c": "Status, no dressing: <b>pre-release installable on this page since Dec 24, 2026, no release/tag yet</b>; the Dec 23 smoke passed setup/panel/blocking/OTA on the C3; post-smoke fixes audited, awaiting the from-zero test and board retest. Classic not hardware-tested.",
 "fut_p_t": "🔵 Future plan — safe and capacity modes (under study)",
 "fut_p_i": "This is a plan, not a feature: the design may change, it may never ship, and it has no date. The idea is letting you pick the priority, knowing each one's price:",
@@ -320,8 +320,8 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "fut_safe": "<b>Expected advantage:</b> if something goes wrong (board, list or network), the system would tend to relax protection instead of leaving the house unable to resolve names. <b>Downsides:</b> the central risk is a <b>false trigger</b> — concluding there's a problem when there isn't, relaxing unnecessarily and letting ads through in that window; and a more conservative stance may mean a lower list ceiling or less aggressive blocking. How much of this holds up, only real-hardware testing would tell.",
 "fut_cap_t": "Capacity mode — priority: a bigger list",
 "fut_cap": "<b>Expected advantage:</b> fitting a much bigger list than today's 72,000 domains — the <b>corrected estimate is ~115k–124k domains</b>. <b>Downsides and uncertainties:</b> it's a paper estimate, <b>not measured</b> on real hardware, and may not hold up; a bigger list can bring more false positives (legitimate sites blocked) and demand more from the board during update/validation; and this design's safety margins still need to be proven in testing before any promise.",
-"hash_t": "SHA256 hashes of the v1.1.3 (r14) pre-release",
-"hash_i": "Hashes of the <b>v1.1.3 (r14)</b> factory images the installer flashes, and of the default list. Check before trusting.",
+"hash_t": "SHA256 hashes of the v1.1.3 (r20) pre-release",
+"hash_i": "Hashes of the <b>v1.1.3 (r20)</b> factory images the installer flashes, and of the default list. Check before trusting.",
 "hash_classic": "Classic ESP32",
 "hash_dl": "Download SHA256SUMS.txt",
 "faq_t": "Frequently asked questions",
@@ -332,12 +332,12 @@ const T={pt:{title:"🚫 Xô Ads — bloqueador de anúncios da casa inteira num
 "q4": "Do I need a PC running all the time?",
 "a4": "No: just the board on a USB power supply, expected draw around 0.5 W (not yet measured on real hardware). The PC only comes in for the first flash and, if you want, to download the kit's blocklist.",
 "q5": "Has it been tested on a real board?",
-"a5": "Partially. On Dec 23, 2026, on an ESP32-C3 Super Mini, setup/panel/list/blocking/categories/SafeSearch/OTA worked. r14 (audited post-smoke fixes) has been in its from-zero browser-install test since Dec 24; long-run behavior and the classic board are still pending. Pre-release.",
+"a5": "Partially. On Dec 23, 2026, on an ESP32-C3 Super Mini, setup/panel/list/blocking/categories/SafeSearch/OTA worked. In the Dec 24 from-zero test r14 installed and configured but the full list failed to download; r20 is a candidate fix for that and awaits a repeat test; long-run behavior and the classic board are still pending. Pre-release.",
 "q6": "How do I upgrade?",
 "a6": "On v1.1.3, update from the panel (OTA). Do not update to v1.1.1/v1.1.2 (panel bug); whoever flashed one recovers by reflashing from this page/USB.",
 "q7": "A legitimate site broke. Now what?",
 "a7": "Pause protection for 5 min in the panel and reload the site (if it doesn't come back right away, it may be the device caching the blocked answer — wait ~1 min and reload): if it comes back, it was the blocking. Then allow the domain under “Always allow” (or in one click from recent queries, if the log is on) and resume protection. After resuming, cached real answers (on the board or the device) can apply until their TTL expires, so ads may get through for a while — that doesn't mean the pause is stuck. If it doesn't come back even paused, the problem is probably elsewhere (device DNS, IPv6, the site itself).",
-"foot": "Project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · v1.1.3 (r14) pre-release in from-zero test since Dec 24, 2026 · Do not flash v1.1.1/v1.1.2 · Safe/capacity modes are a future plan, no date, no promise.",
+"foot": "Project by <a href=\"https://github.com/ItsNotNILO\">ItsNotNILO</a> · Open source (MIT) on <a href=\"https://github.com/ItsNotNILO/XoAds\">GitHub</a> · v1.1.3 (r20) pre-release in from-zero test since Dec 24, 2026 · Do not flash v1.1.1/v1.1.2 · Safe/capacity modes are a future plan, no date, no promise.",
 "title": "🚫 Xô Ads — whole-home ad blocking on an ESP32"
 }};
 const orig={};
@@ -359,6 +359,41 @@ function setLang(l){
 }
 document.getElementById("lang-pt").onclick=()=>setLang("pt");
 document.getElementById("lang-en").onclick=()=>setLang("en");
+/* r15: esp-web-tools has no i18n; translate its install dialog in
+   place (shadow DOM text nodes) when the page is in PT. Exact-match
+   map only -- unknown strings stay as the library wrote them. */
+const EWT_PT={"Install Xô Ads":"Instalar Xô Ads","Logs & Console":"Logs e console",
+"Erase device":"Apagar aparelho","Back":"Voltar","Next":"Continuar",
+"Cancel":"Cancelar","Install":"Instalar","Close":"Fechar",
+"Do you want to erase the device before installing":
+"Quer apagar o aparelho antes de instalar o",
+"? All data on the device will be lost.":
+"? Todos os dados dele serão perdidos.",
+"Confirm Installation":"Confirmar instalação","Connecting":"Conectando",
+"Erasing":"Apagando","Installing":"Instalando","Continue":"Continuar",
+"Skip":"Pular","Erase User Data":"Apagar dados do usuário",
+"Device erased":"Aparelho apagado","Disconnected":"Desconectado",
+"Installation failed":"Instalação falhou","Error":"Erro",
+"Preparing installation":"Preparando instalação",
+"All data on the device will be erased.":"Todos os dados do aparelho serão apagados.",
+"Initializing...":"Inicializando...","Erasing device...":"Apagando aparelho...",
+"Wrapping up":"Finalizando","Installation complete!":"Instalação concluída!",
+"Visit Device":"Visitar aparelho","Connecting...":"Conectando...",
+"This will take 2 minutes. Keep this page visible to prevent slowdown.":"Isso leva 2 minutos. Mantenha esta página visível para não atrasar."};
+function translateEwt(root){
+  if(currentLang!=="pt"||!root)return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  let n;while(n=walker.nextNode()){
+    const t=n.textContent.trim();
+    if(EWT_PT[t])n.textContent=n.textContent.replace(t,EWT_PT[t]);
+  }
+  root.querySelectorAll&&root.querySelectorAll("*").forEach(el=>{
+    if(el.shadowRoot)translateEwt(el.shadowRoot);
+  });
+}
+setInterval(()=>{document.querySelectorAll("ewt-install-dialog,esp-web-install-button")
+  .forEach(el=>translateEwt(el.shadowRoot||el));},500);
+
 
 /* esp-web-tools 10.5.2 (vendored, pinned) has no i18n for its
    "No port selected" dialog: the strings are hard-coded in English and
@@ -430,6 +465,8 @@ const _setLang=setLang;
 setLang=function(l){_setLang(l);if(noportDlg.open)renderNoPort();};
 document.getElementById("lang-pt").onclick=()=>setLang("pt");
 document.getElementById("lang-en").onclick=()=>setLang("en");
+
+
 </script>
 </body>
 </html>
