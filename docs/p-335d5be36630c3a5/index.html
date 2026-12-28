@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Planner">
+<meta name="theme-color" content="#FFF7ED">
+<title>⭐ Planner da Família — Controle da Mamãe</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#FFF7ED;color:#1F2937;padding:18px 16px 40px}
+  h1{font-size:26px;margin:6px 0 2px}
+  .sub{color:#0E7490;font-size:14px;margin-bottom:6px}
+  .status{font-size:13px;color:#0E7490;margin-bottom:14px}
+  .card{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .card h2{font-size:18px;margin:0 0 10px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button{border:0;border-radius:14px;padding:13px 14px;font-size:16px;background:#fff;color:#1F2937;cursor:pointer;flex:1;box-shadow:inset 0 0 0 1px #E5E7EB}
+  button.on{background:#0E7490;color:#fff;box-shadow:none}
+  button.isaac.on{background:#1E3A8A} button.rebecca.on{background:#9D174D}
+  button.primary{background:#0E7490;color:#fff;box-shadow:none;width:100%}
+  input{width:100%;padding:13px;border:1px solid #E5E7EB;border-radius:14px;font-size:16px;margin-bottom:8px;background:#fff}
+  .task{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #F3F4F6;font-size:16px}
+  .task:last-child{border-bottom:0}
+  .task .t{flex:1}
+  .task .del{flex:0 0 48px;padding:8px}
+  .done{color:#16A34A;font-weight:700}
+  .pending{color:#9CA3AF}
+  .resumo{font-size:16px;line-height:1.5}
+  .hint{font-size:13px;color:#6B7280;line-height:1.45}
+</style>
+</head>
+<body>
+<h1>💛 Controle da Mamãe</h1>
+<div class="sub">Planner do Isaac e da Rebecca — primeiro o dever, depois o lazer!</div>
+<div class="status" id="status">☁️ Conectando…</div>
+<div id="app"></div>
+<p class="hint">Para virar aplicativo no iPhone: toque em <b>Compartilhar</b> (quadrado com seta) → <b>Adicionar à Tela de Início</b>. Depois é só tocar no ícone, igual aos outros apps. Não precisa de conta nem senha: este link já é a sua chave — não compartilhe com estranhos.</p>
+
+<script>
+"use strict";
+// Código da família: vem no link (depois do #) ou embutido nesta página.
+const FAMILY_CODE = (location.hash.replace('#','') || "cafd50e47878cd92ac120714").trim();
+const TOPIC_CONFIG = `planner-familia/${FAMILY_CODE}/config`;
+const topicEstado = c => `planner-familia/${FAMILY_CODE}/estado/${c}`;
+
+// ---------- rotinas padrão (as mesmas do aplicativo) ----------
+const FDS = [["09:00","☀️","Acordar sem pressa"],["10:00","🧹","Ajudinha em casa"],["11:00","⚽","Brincar"],["12:30","🍽️","Almoço em família"],["15:00","🎁","Recompensa / passeio"],["17:00","📱","Tempo de tela"],["18:30","🚿","Banho"],["19:30","🍲","Jantar em família"],["21:30","🌙","Dormir"]];
+function taskArray(rows, days){return rows.map(r=>({id:(r[0]+r[2]).replace(/[^A-Za-z0-9]/g,'').toLowerCase(),time:r[0],icon:r[1],title:r[2],days}))}
+function childSeed(name,emoji,limit,ferias,aulas){return{name,emoji,screenLimitMin:limit,bonusStars:0,routines:{aulas:taskArray(aulas,"1,2,3,4,5"),ferias:taskArray(ferias,"1,2,3,4,5"),fds:taskArray(FDS,"6,0")}}}
+function seedConfig(){return{mode:"ferias",reward:"Escolher o filme do fim de semana",updatedAt:Date.now(),children:{
+  isaac:childSeed("Isaac","🚀",120,
+    [["08:00","☀️","Acordar e café da manhã"],["09:00","🛏️","Arrumar a cama e o quarto"],["09:30","🧹","Ajudinha em casa"],["10:00","📖","Ler um pouquinho"],["11:00","⚽","Brincar fora de casa"],["12:30","🍽️","Almoço"],["14:00","🎨","Brincar / desenhar"],["16:00","📱","Tempo de tela"],["18:30","🚿","Banho"],["19:30","🍲","Jantar em família"],["21:00","🌙","Dormir"]],
+    [["06:30","☀️","Acordar e café da manhã"],["07:00","🎒","Mochila pronta"],["07:30","🏫","Escola (manhã)"],["12:30","🍽️","Almoço"],["14:00","✏️","Lição de casa"],["15:30","📖","Ler um pouquinho"],["16:30","⚽","Brincar"],["17:30","📱","Tempo de tela"],["18:30","🚿","Banho"],["19:30","🍲","Jantar em família"],["21:00","🌙","Dormir"]]),
+  rebecca:childSeed("Rebecca","🌺",90,
+    [["08:30","☀️","Acordar e café da manhã"],["09:30","🛏️","Arrumar a cama e o quarto"],["10:00","🧸","Ajudinha em casa"],["10:30","📖","História de princesa"],["11:30","🎨","Desenhar e brincar"],["12:30","🍽️","Almoço"],["14:00","👑","Brincar de princesa"],["16:00","📱","Tempo de tela"],["18:00","🚿","Banho"],["19:30","🍲","Jantar em família"],["20:30","🌙","Dormir"]],
+    [["08:00","☀️","Acordar e café da manhã"],["09:00","✏️","Lição de casa"],["10:00","🧸","Ajudinha em casa"],["11:00","📖","História de princesa"],["12:00","🍽️","Almoço"],["12:40","🎒","Mochila pronta"],["13:00","🏫","Escola (tarde)"],["17:30","🎨","Brincar"],["18:00","📱","Tempo de tela"],["18:45","🚿","Banho"],["19:30","🍲","Jantar em família"],["20:30","🌙","Dormir"]])
+}}}
+
+// ---------- MQTT mínimo sobre WebSocket (sem biblioteca externa) ----------
+const enc = new TextEncoder(), dec = new TextDecoder();
+function encLen(n){const o=[];do{let b=n%128;n=Math.floor(n/128);if(n)b|=0x80;o.push(b)}while(n);return o}
+function encStr(s){const b=enc.encode(s);return [b.length>>8,b.length&255,...b]}
+function packet(type,payload){return new Uint8Array([type,...encLen(payload.length),...payload])}
+let ws=null, connected=false, onMsg=null, reconnectTimer=null;
+function mqttConnect(){
+  ws = new WebSocket("wss://broker.hivemq.com:8884/mqtt");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    const cid = "painel-" + FAMILY_CODE.slice(0,8) + "-" + Math.random().toString(16).slice(2,10);
+    const vh = [...encStr("MQTT"),4,2,0,60];
+    ws.send(packet(0x10,[...vh,...encStr(cid)]));
+  };
+  ws.onmessage = e => {
+    const d = new Uint8Array(e.data);
+    if(d[0]===0x20){ // CONNACK
+      if(d[3]!==0){setStatus("☁️ Não consegui conectar. Tentando de novo…");return}
+      connected = true; setStatus("☁️ Sincronizado — você está vendo o planner deles em tempo real.");
+      subscribe(TOPIC_CONFIG); subscribe(topicEstado("isaac")); subscribe(topicEstado("rebecca"));
+      setTimeout(()=>{ if(!config){ config = seedConfig(); publishConfig(); render(); } }, 2500);
+      setInterval(()=>{ if(connected) ws.send(packet(0xC0,[])); }, 30000);
+    } else if((d[0]&0xF0)===0x30){
+      let i=1; while(d[i]&0x80) i++; i++;
+      const tl=(d[i]<<8)|d[i+1];
+      const topic=dec.decode(d.slice(i+2,i+2+tl));
+      const msg=dec.decode(d.slice(i+2+tl));
+      if(onMsg) onMsg(topic,msg);
+    }
+  };
+  ws.onclose = () => { connected=false; setStatus("☁️ Sem internet agora — tentando reconectar…");
+    clearTimeout(reconnectTimer); reconnectTimer=setTimeout(mqttConnect,4000); };
+  ws.onerror = () => { try{ws.close()}catch(e){} };
+}
+function subscribe(topic){ if(connected) ws.send(packet(0x82,[0,1,...encStr(topic),0])); }
+function publishRetained(topic,msg){ if(connected) ws.send(packet(0x31,[...encStr(topic),...enc.encode(msg)])); }
+
+// ---------- estado ----------
+let config=null;
+const estados={isaac:null,rebecca:null};
+let selChild="isaac", selRoutine=null;
+function setStatus(s){document.getElementById('status').textContent=s}
+function publishConfig(){ if(config){config.updatedAt=Date.now(); publishRetained(TOPIC_CONFIG,JSON.stringify(config));} }
+onMsg=(topic,msg)=>{
+  try{
+    if(topic===TOPIC_CONFIG){ const c=JSON.parse(msg); if(!config||c.updatedAt>=config.updatedAt){config=c;render();} }
+    else if(topic===topicEstado("isaac")){ estados.isaac=JSON.parse(msg); render(); }
+    else if(topic===topicEstado("rebecca")){ estados.rebecca=JSON.parse(msg); render(); }
+  }catch(e){}
+};
+function todayKey(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function routineToday(){const dow=new Date().getDay(); return (dow===0||dow===6)?"fds":(config?config.mode:"ferias")}
+function tasksToday(id){
+  if(!config) return [];
+  const dow=new Date().getDay();
+  return (config.children[id].routines[routineToday()]||[])
+    .filter(t=>!t.days||t.days.split(",").map(s=>s.trim()).includes(String(dow)))
+    .sort((a,b)=>a.time.localeCompare(b.time));
+}
+function isDone(id,taskId){const e=estados[id];return !!(e&&e.completions&&e.completions[`${id}|${todayKey()}|${taskId}`])}
+function starsWeek(id){
+  let n=(config?config.children[id].bonusStars||0:0); const e=estados[id]; if(!e||!e.completions) return n;
+  const days=new Set(); for(let i=0;i<7;i++){const d=new Date();d.setDate(d.getDate()-i);
+    days.add(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"))}
+  for(const k in e.completions){const p=k.split("|"); if(p[0]===id&&days.has(p[1])&&e.completions[k]) n++;}
+  return n;
+}
+function screenToday(id){const e=estados[id];return e&&e.screen?(e.screen[`${id}|${todayKey()}`]||0):0}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function render(){
+  const app=document.getElementById('app');
+  if(!config){app.innerHTML='<div class="card">Carregando o planner…</div>';return}
+  if(!selRoutine) selRoutine=routineToday();
+  const periodo = routineToday()==="fds" ? "Fim de semana 🎉" : (config.mode==="aulas"?"Dia de aula 📚":"Férias 🏖️");
+  let h="";
+  // resumo de hoje
+  h+='<div class="card"><h2>Hoje • '+periodo+'</h2>';
+  for(const id of ["isaac","rebecca"]){
+    const c=config.children[id], tasks=tasksToday(id), done=tasks.filter(t=>isDone(id,t.id)).length;
+    h+=`<div class="resumo">${c.emoji} <b>${esc(c.name)}</b> — ${done}/${tasks.length} tarefas • ⭐ ${starsWeek(id)} na semana • 📱 ${screenToday(id)}/${c.screenLimitMin} min</div>`;
+    for(const t of tasks){
+      const d=isDone(id,t.id);
+      h+=`<div class="task"><span class="t">${t.time} ${esc(t.icon)} ${esc(t.title)}</span><span class="${d?'done':'pending'}">${d?'✅ feito':'⬜ falta'}</span></div>`;
+    }
+  }
+  h+='</div>';
+  // período + recompensa
+  h+=`<div class="card"><h2>Período</h2><div class="row">
+    <button class="${config.mode==='aulas'?'on':''}" onclick="setMode('aulas')">📚 Aulas</button>
+    <button class="${config.mode==='ferias'?'on':''}" onclick="setMode('ferias')">🏖️ Férias</button></div>
+    <h2 style="margin-top:16px">🎁 Recompensa do fim de semana</h2>
+    <input id="reward" value="${esc(config.reward)}">
+    <button class="primary" onclick="saveReward()">Salvar recompensa</button></div>`;
+  // editar rotina
+  const c=config.children[selChild];
+  h+=`<div class="card"><h2>✏️ Editar rotina</h2><div class="row">
+    ${["isaac","rebecca"].map(id=>`<button class="${id} ${selChild===id?'on':''}" onclick="selChild='${id}';render()">${config.children[id].emoji} ${esc(config.children[id].name)}</button>`).join("")}
+    </div><div class="row" style="margin-top:8px">
+    ${[["aulas","📚 Aulas"],["ferias","🏖️ Férias"],["fds","🎉 Fim de sem."]].map(r=>`<button class="${selRoutine===r[0]?'on':''}" onclick="selRoutine='${r[0]}';render()">${r[1]}</button>`).join("")}
+    </div><div style="margin-top:10px">`;
+  const list=[...(c.routines[selRoutine]||[])].sort((a,b)=>a.time.localeCompare(b.time));
+  for(const t of list)
+    h+=`<div class="task"><span class="t">${t.time} ${esc(t.icon)} ${esc(t.title)}</span><button class="del" onclick="delTask('${t.id}')">🗑️</button></div>`;
+  h+=`</div>
+    <input id="newTime" placeholder="Horário (ex.: 17:00)" inputmode="numeric">
+    <input id="newTitle" placeholder="Nova tarefa (ex.: Arrumar a mochila)">
+    <button class="primary" onclick="addTask()">➕ Adicionar tarefa</button>
+    <h2 style="margin-top:16px">📱 Tempo de tela — ${esc(c.name)}: limite ${c.screenLimitMin} min/dia</h2>
+    <div class="row"><button onclick="screenLimit(-15)">−15 min/dia</button><button onclick="screenLimit(15)">+15 min/dia</button>
+    <button onclick="bonus()">⭐ +1 bonificação</button></div></div>`;
+  app.innerHTML=h;
+}
+function setMode(m){config.mode=m;publishConfig();render()}
+function saveReward(){config.reward=document.getElementById('reward').value.trim();publishConfig();render()}
+function delTask(id){const c=config.children[selChild];c.routines[selRoutine]=c.routines[selRoutine].filter(t=>t.id!==id);publishConfig();render()}
+function addTask(){
+  const title=document.getElementById('newTitle').value.trim();
+  let time=document.getElementById('newTime').value.trim();
+  if(!title){alert("Escreva o nome da tarefa.");return}
+  if(!/^\d{1,2}:\d{2}$/.test(time)) time="12:00";
+  const days=selRoutine==="fds"?"6,0":"1,2,3,4,5";
+  config.children[selChild].routines[selRoutine].push({id:(time+title).replace(/[^A-Za-z0-9]/g,'').toLowerCase()+Date.now()%100000,time,icon:"⭐",title,days});
+  publishConfig();render();
+}
+function screenLimit(d){const c=config.children[selChild];c.screenLimitMin=Math.max(0,c.screenLimitMin+d);publishConfig();render()}
+function bonus(){config.children[selChild].bonusStars=(config.children[selChild].bonusStars||0)+1;publishConfig();render()}
+render();
+mqttConnect();
+</script>
+</body>
+</html>
